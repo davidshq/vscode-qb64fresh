@@ -1,0 +1,87 @@
+{
+  "name": "qb64fresh",
+  "displayName": "QB64Fresh BASIC",
+  "description": "Language support for QB64Fresh BASIC - diagnostics, hover, and syntax highlighting",
+  "version": "0.1.0",
+  "publisher": "qb64fresh",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TODO/qb64fresh"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:qb64fresh"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "qb64fresh",
+        "aliases": [
+          "QB64Fresh BASIC",
+          "BASIC",
+          "QBasic"
+        ],
+        "extensions": [
+          ".bas",
+          ".bi",
+          ".bm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "qb64fresh",
+        "scopeName": "source.qb64fresh",
+        "path": "./syntaxes/qb64fresh.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "type": "object",
+      "title": "QB64Fresh",
+      "properties": {
+        "qb64fresh.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the qb64fresh-lsp binary. Leave empty for auto-detection."
+        },
+        "qb64fresh.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces the communication between VS Code and the language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/vscode": "^1.75.0",
+    "@typescript-eslint/eslint-plugin": "^6.13.0",
+    "@typescript-eslint/parser": "^6.13.0",
+    "eslint": "^8.54.0",
+    "typescript": "^5.3.0",
+    "@vscode/vsce": "^2.22.0"
+  }
+}

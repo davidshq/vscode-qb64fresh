@@ -1,0 +1,27 @@
+{
+  "comments": {
+    "lineComment": "'"
+  },
+  "brackets": [
+    ["(", ")"]
+  ],
+  "autoClosingPairs": [
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"" }
+  ],
+  "folding": {
+    "markers": {
+      "start": "^\\s*(SUB|FUNCTION|IF|FOR|WHILE|DO|SELECT)\\b",
+      "end": "^\\s*(END\\s+(SUB|FUNCTION|IF|SELECT)|NEXT|WEND|LOOP)\\b"
+    }
+  },
+  "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\#\\%\\^\\&\\*\\(\\)\\-\\=\\+\\[\\{\\]\\}\\\\\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\?\\s]+)",
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(SUB|FUNCTION|IF|ELSEIF|ELSE|FOR|WHILE|DO|SELECT|CASE)\\b",
+    "decreaseIndentPattern": "^\\s*(END\\s+(SUB|FUNCTION|IF|SELECT)|ELSEIF|ELSE|NEXT|WEND|LOOP|CASE)\\b"
+  }
+}

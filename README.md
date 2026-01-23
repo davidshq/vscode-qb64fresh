@@ -30,8 +30,14 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 - **Lint Document** - Check the current file for issues using qb64fresh-lint
 - **Lint All Files** - Check all BASIC files in the workspace
 - Automatic linting on save (enabled by default)
+- Optional lint-as-you-type with 500ms debounce
 - Configurable presets: `default`, `permissive`, `strict`, `pedantic`
 - Detects unused variables, GOTO usage, deep nesting, and more
+
+### Developer Experience
+- **Startup Validation** - Warns about missing required/optional tools on activation
+- **Build Error Integration** - Compiler errors appear in the Problems panel with line numbers
+- **Stale Diagnostic Clearing** - Build errors auto-clear when you edit the file
 
 ## Requirements
 
@@ -72,6 +78,7 @@ Set `qb64fresh.serverPath` in your VSCode settings to point to the language serv
 | `qb64fresh.linterPath` | Path to the qb64fresh-lint binary | Auto-detect |
 | `qb64fresh.linter.enabled` | Enable linting | `true` |
 | `qb64fresh.linter.lintOnSave` | Lint files when saved | `true` |
+| `qb64fresh.linter.lintOnType` | Lint as you type (500ms debounce) | `false` |
 | `qb64fresh.linter.preset` | Lint rule preset (`default`, `permissive`, `strict`, `pedantic`) | `default` |
 | `qb64fresh.linter.enableRules` | Additional rules to enable | `[]` |
 | `qb64fresh.linter.disableRules` | Rules to disable | `[]` |

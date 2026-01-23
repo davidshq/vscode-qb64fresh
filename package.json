@@ -15,7 +15,8 @@
   },
   "categories": [
     "Programming Languages",
-    "Formatters"
+    "Formatters",
+    "Linters"
   ],
   "capabilities": {
     "documentFormattingProvider": true
@@ -76,6 +77,18 @@
         "title": "Format Document",
         "category": "QB64Fresh",
         "icon": "$(edit)"
+      },
+      {
+        "command": "qb64fresh.lintDocument",
+        "title": "Lint Document",
+        "category": "QB64Fresh",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "qb64fresh.lintWorkspace",
+        "title": "Lint All Files",
+        "category": "QB64Fresh",
+        "icon": "$(checklist)"
       }
     ],
     "menus": {
@@ -165,6 +178,44 @@
           "minimum": 1,
           "maximum": 8,
           "description": "Number of spaces per indent level."
+        },
+        "qb64fresh.linterPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the qb64fresh-lint linter binary. Leave empty for auto-detection."
+        },
+        "qb64fresh.linter.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable linting of BASIC files."
+        },
+        "qb64fresh.linter.lintOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically lint files when saved."
+        },
+        "qb64fresh.linter.lintOnType": {
+          "type": "boolean",
+          "default": false,
+          "description": "Lint files as you type (may impact performance)."
+        },
+        "qb64fresh.linter.preset": {
+          "type": "string",
+          "enum": ["default", "permissive", "strict", "pedantic"],
+          "default": "default",
+          "description": "Lint rule preset. 'default' enables correctness rules only, 'pedantic' enables all rules."
+        },
+        "qb64fresh.linter.enableRules": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Additional lint rules to enable."
+        },
+        "qb64fresh.linter.disableRules": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Lint rules to disable."
         },
         "qb64fresh.trace.server": {
           "type": "string",

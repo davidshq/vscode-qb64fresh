@@ -23,6 +23,10 @@ import {
   DocumentFormattingEditProvider,
   FormattingOptions,
   CancellationToken,
+  Diagnostic,
+  DiagnosticCollection,
+  DiagnosticSeverity,
+  Position,
 } from "vscode";
 import {
   LanguageClient,
@@ -33,6 +37,7 @@ import {
 
 let client: LanguageClient | undefined;
 let outputTerminal: Terminal | undefined;
+let lintDiagnostics: DiagnosticCollection;
 
 /**
  * Finds the qb64fresh-lsp binary.
@@ -296,6 +301,236 @@ class QB64FreshFormattingProvider implements DocumentFormattingEditProvider {
 }
 
 /**
+ * Finds the qb64fresh-lint linter binary.
+ *
+ * Search order:
+ * 1. User-configured path in settings
+ * 2. Sibling QB64Fresh project debug build
+ * 3. Sibling QB64Fresh project release build
+ * 4. System PATH
+ */
+function findLinterPath(context: ExtensionContext): string | undefined {
+  // 1. Check user configuration
+  const config = workspace.getConfiguration("qb64fresh");
+  const configuredPath = config.get<string>("linterPath");
+  if (configuredPath && configuredPath.trim() !== "") {
+    if (fs.existsSync(configuredPath)) {
+      return configuredPath;
+    }
+    window.showWarningMessage(
+      `Configured qb64fresh-lint path not found: ${configuredPath}`
+    );
+  }
+
+  // 2. Check sibling QB64Fresh project (debug build)
+  const extensionDir = context.extensionPath;
+  const siblingDebug = path.join(
+    extensionDir,
+    "..",
+    "QB64Fresh",
+    "target",
+    "debug",
+    "qb64fresh-lint"
+  );
+  if (fs.existsSync(siblingDebug)) {
+    return siblingDebug;
+  }
+
+  // 3. Check sibling QB64Fresh project (release build)
+  const siblingRelease = path.join(
+    extensionDir,
+    "..",
+    "QB64Fresh",
+    "target",
+    "release",
+    "qb64fresh-lint"
+  );
+  if (fs.existsSync(siblingRelease)) {
+    return siblingRelease;
+  }
+
+  // 4. Fall back to PATH (just return the name, let the OS find it)
+  return "qb64fresh-lint";
+}
+
+/**
+ * Build command-line arguments for the linter based on settings.
+ */
+function getLinterArgs(filePath: string): string[] {
+  const config = workspace.getConfiguration("qb64fresh");
+  const args: string[] = ["--format", "json", filePath];
+
+  // Preset
+  const preset = config.get<string>("linter.preset");
+  if (preset && preset !== "default") {
+    args.unshift("--preset", preset);
+  }
+
+  // Enable rules
+  const enableRules = config.get<string[]>("linter.enableRules") || [];
+  for (const rule of enableRules) {
+    args.unshift("--enable", rule);
+  }
+
+  // Disable rules
+  const disableRules = config.get<string[]>("linter.disableRules") || [];
+  for (const rule of disableRules) {
+    args.unshift("--disable", rule);
+  }
+
+  return args;
+}
+
+/**
+ * JSON diagnostic from the linter.
+ */
+interface LintDiagnosticJson {
+  file: string;
+  rule: string;
+  severity: string;
+  message: string;
+  start: number;
+  end: number;
+  suggestion?: string;
+}
+
+/**
+ * Convert byte offset to line/column position in a document.
+ */
+function offsetToPosition(document: TextDocument, offset: number): Position {
+  return document.positionAt(offset);
+}
+
+/**
+ * Convert linter severity to VSCode DiagnosticSeverity.
+ */
+function convertSeverity(severity: string): DiagnosticSeverity {
+  switch (severity.toLowerCase()) {
+    case "error":
+      return DiagnosticSeverity.Error;
+    case "warning":
+      return DiagnosticSeverity.Warning;
+    case "hint":
+      return DiagnosticSeverity.Hint;
+    default:
+      return DiagnosticSeverity.Information;
+  }
+}
+
+/**
+ * Lint a document and return VSCode diagnostics.
+ *
+ * @param context - Extension context for finding the linter binary
+ * @param document - Document to lint
+ * @returns Array of diagnostics, or undefined on error
+ */
+async function lintDocument(
+  context: ExtensionContext,
+  document: TextDocument
+): Promise<Diagnostic[] | undefined> {
+  const config = workspace.getConfiguration("qb64fresh");
+  if (!config.get<boolean>("linter.enabled", true)) {
+    return [];
+  }
+
+  const linterPath = findLinterPath(context);
+  if (!linterPath) {
+    // Silently skip if linter not available
+    return undefined;
+  }
+
+  // Save document if dirty to lint the actual file
+  if (document.isDirty) {
+    await document.save();
+  }
+
+  try {
+    const args = getLinterArgs(document.uri.fsPath);
+
+    const output = await new Promise<string>((resolve, reject) => {
+      execFile(
+        linterPath,
+        args,
+        { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+        (error: Error | null, stdout: string, stderr: string) => {
+          // Linter returns non-zero exit code when issues found, but still outputs JSON
+          if (stdout) {
+            resolve(stdout);
+          } else if (error) {
+            reject(new Error(stderr || error.message));
+          } else {
+            resolve("[]");
+          }
+        }
+      );
+    });
+
+    // Parse JSON output - extract just the JSON array part
+    const jsonMatch = output.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) {
+      return [];
+    }
+
+    const lintDiagnostics: LintDiagnosticJson[] = JSON.parse(jsonMatch[0]);
+
+    // Convert to VSCode diagnostics
+    return lintDiagnostics.map((ld) => {
+      const startPos = offsetToPosition(document, ld.start);
+      const endPos = offsetToPosition(document, ld.end);
+      const range = new Range(startPos, endPos);
+
+      const diagnostic = new Diagnostic(
+        range,
+        ld.message,
+        convertSeverity(ld.severity)
+      );
+      diagnostic.source = "qb64fresh-lint";
+      diagnostic.code = ld.rule;
+
+      return diagnostic;
+    });
+  } catch (error) {
+    // Silently fail - linter issues shouldn't block the user
+    console.error("Linting failed:", error);
+    return undefined;
+  }
+}
+
+/**
+ * Lint all BASIC files in the workspace.
+ */
+async function lintWorkspace(
+  context: ExtensionContext,
+  diagnosticCollection: DiagnosticCollection
+): Promise<void> {
+  const files = await workspace.findFiles("**/*.{bas,bi,bm}");
+
+  await window.withProgress(
+    {
+      location: { viewId: "explorer" },
+      title: "Linting workspace...",
+    },
+    async () => {
+      let totalIssues = 0;
+
+      for (const fileUri of files) {
+        const document = await workspace.openTextDocument(fileUri);
+        const diagnostics = await lintDocument(context, document);
+
+        if (diagnostics) {
+          diagnosticCollection.set(fileUri, diagnostics);
+          totalIssues += diagnostics.length;
+        }
+      }
+
+      window.showInformationMessage(
+        `Linting complete: ${files.length} files, ${totalIssues} issues found`
+      );
+    }
+  );
+}
+
+/**
  * Gets or creates the output terminal for running programs.
  */
 function getTerminal(): Terminal {
@@ -462,6 +697,68 @@ export function activate(context: ExtensionContext) {
     }
   );
   context.subscriptions.push(formatCommand);
+
+  // Create diagnostics collection for linter
+  lintDiagnostics = languages.createDiagnosticCollection("qb64fresh-lint");
+  context.subscriptions.push(lintDiagnostics);
+
+  // Register lint document command
+  const lintCommand = commands.registerCommand(
+    "qb64fresh.lintDocument",
+    async () => {
+      const editor = window.activeTextEditor;
+      if (!editor || editor.document.languageId !== "qb64fresh") {
+        window.showErrorMessage("No QB64Fresh BASIC file is active");
+        return;
+      }
+
+      const diagnostics = await lintDocument(context, editor.document);
+      if (diagnostics) {
+        lintDiagnostics.set(editor.document.uri, diagnostics);
+        if (diagnostics.length === 0) {
+          window.showInformationMessage("No lint issues found");
+        } else {
+          window.showInformationMessage(
+            `Found ${diagnostics.length} lint issue${diagnostics.length === 1 ? "" : "s"}`
+          );
+        }
+      }
+    }
+  );
+  context.subscriptions.push(lintCommand);
+
+  // Register lint workspace command
+  const lintWorkspaceCommand = commands.registerCommand(
+    "qb64fresh.lintWorkspace",
+    async () => {
+      await lintWorkspace(context, lintDiagnostics);
+    }
+  );
+  context.subscriptions.push(lintWorkspaceCommand);
+
+  // Lint on save if enabled
+  const onSaveDisposable = workspace.onDidSaveTextDocument(async (document) => {
+    if (document.languageId !== "qb64fresh") {
+      return;
+    }
+
+    const config = workspace.getConfiguration("qb64fresh");
+    if (!config.get<boolean>("linter.lintOnSave", true)) {
+      return;
+    }
+
+    const diagnostics = await lintDocument(context, document);
+    if (diagnostics) {
+      lintDiagnostics.set(document.uri, diagnostics);
+    }
+  });
+  context.subscriptions.push(onSaveDisposable);
+
+  // Clear diagnostics when document is closed
+  const onCloseDisposable = workspace.onDidCloseTextDocument((document) => {
+    lintDiagnostics.delete(document.uri);
+  });
+  context.subscriptions.push(onCloseDisposable);
 
   // Register build command
   const buildCommand = commands.registerCommand(

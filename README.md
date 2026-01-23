@@ -26,12 +26,20 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 - Configurable keyword case, indentation, and style presets
 - Supports format on save (when enabled)
 
+### Code Linting
+- **Lint Document** - Check the current file for issues using qb64fresh-lint
+- **Lint All Files** - Check all BASIC files in the workspace
+- Automatic linting on save (enabled by default)
+- Configurable presets: `default`, `permissive`, `strict`, `pedantic`
+- Detects unused variables, GOTO usage, deep nesting, and more
+
 ## Requirements
 
 This extension requires the following QB64Fresh binaries:
 - `qb64fresh-lsp` - Language server (required for IDE features)
 - `qb64fresh` - Compiler (required for Build commands)
 - `qb64fresh-fmt` - Formatter (optional, for Format Document)
+- `qb64fresh-lint` - Linter (optional, for code analysis)
 
 ### Building from Source
 
@@ -41,6 +49,7 @@ This extension requires the following QB64Fresh binaries:
    cd QB64Fresh
    cargo build --release
    cargo build --release -p qb64fresh-fmt
+   cargo build --release -p qb64fresh-lint
    ```
 
 2. The extension will automatically detect built binaries in `../QB64Fresh/target/release/`
@@ -60,6 +69,12 @@ Set `qb64fresh.serverPath` in your VSCode settings to point to the language serv
 | `qb64fresh.formatter.style` | Formatting style preset (`default`, `minimal`, `qb64`, `pretty`) | `default` |
 | `qb64fresh.formatter.keywordCase` | Keyword capitalization (`upper`, `lower`, `title`, `preserve`) | `upper` |
 | `qb64fresh.formatter.indentWidth` | Spaces per indent level (1-8) | `4` |
+| `qb64fresh.linterPath` | Path to the qb64fresh-lint binary | Auto-detect |
+| `qb64fresh.linter.enabled` | Enable linting | `true` |
+| `qb64fresh.linter.lintOnSave` | Lint files when saved | `true` |
+| `qb64fresh.linter.preset` | Lint rule preset (`default`, `permissive`, `strict`, `pedantic`) | `default` |
+| `qb64fresh.linter.enableRules` | Additional rules to enable | `[]` |
+| `qb64fresh.linter.disableRules` | Rules to disable | `[]` |
 | `qb64fresh.trace.server` | Traces communication between VSCode and the language server | `off` |
 
 ## Development

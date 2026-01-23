@@ -407,5 +407,199 @@
       "SYSTEM"
     ],
     "description": "Graphics program template with main loop"
+  },
+  "OPTION _EXPLICIT": {
+    "prefix": ["optionexplicit", "OPTIONEXPLICIT", "explicit"],
+    "body": "OPTION _EXPLICIT",
+    "description": "Require all variables to be declared (recommended)"
+  },
+  "REDIM Array": {
+    "prefix": ["redim", "REDIM"],
+    "body": "REDIM ${1:_PRESERVE }${2:arrayname}(${3:newsize}) AS ${4|INTEGER,LONG,SINGLE,DOUBLE,STRING|}",
+    "description": "Resize a dynamic array"
+  },
+  "STATIC Variable": {
+    "prefix": ["static", "STATIC"],
+    "body": "STATIC ${1:varname} AS ${2|INTEGER,LONG,SINGLE,DOUBLE,STRING|}",
+    "description": "Declare a static variable that persists between calls"
+  },
+  "SHARED in Procedure": {
+    "prefix": ["sharedin", "SHAREDIN"],
+    "body": "SHARED ${1:varname}",
+    "description": "Access a shared variable inside a SUB/FUNCTION"
+  },
+  "EXIT FOR": {
+    "prefix": ["exitfor", "EXITFOR"],
+    "body": "EXIT FOR",
+    "description": "Exit the current FOR loop early"
+  },
+  "EXIT DO": {
+    "prefix": ["exitdo", "EXITDO"],
+    "body": "EXIT DO",
+    "description": "Exit the current DO loop early"
+  },
+  "EXIT SUB": {
+    "prefix": ["exitsub", "EXITSUB"],
+    "body": "EXIT SUB",
+    "description": "Exit the current SUB early"
+  },
+  "EXIT FUNCTION": {
+    "prefix": ["exitfunction", "EXITFUNCTION", "exitfunc"],
+    "body": "EXIT FUNCTION",
+    "description": "Exit the current FUNCTION early"
+  },
+  "DATA and READ": {
+    "prefix": ["dataread", "DATAREAD"],
+    "body": [
+      "RESTORE ${1:DataLabel}",
+      "FOR ${2:i} = 1 TO ${3:count}",
+      "\tREAD ${4:value}",
+      "\t$0",
+      "NEXT ${2:i}",
+      "",
+      "${1:DataLabel}:",
+      "DATA ${5:1, 2, 3, 4, 5}"
+    ],
+    "description": "Read values from DATA statements"
+  },
+  "LINE Drawing": {
+    "prefix": ["line", "LINE"],
+    "body": "LINE (${1:x1}, ${2:y1})-(${3:x2}, ${4:y2}), ${5:_RGB32(255, 255, 255)}${6:, B}",
+    "description": "Draw a line or box"
+  },
+  "CIRCLE Drawing": {
+    "prefix": ["circle", "CIRCLE"],
+    "body": "CIRCLE (${1:x}, ${2:y}), ${3:radius}, ${4:_RGB32(255, 255, 255)}",
+    "description": "Draw a circle"
+  },
+  "PAINT Fill": {
+    "prefix": ["paint", "PAINT"],
+    "body": "PAINT (${1:x}, ${2:y}), ${2:_RGB32(255, 0, 0)}, ${3:_RGB32(255, 255, 255)}",
+    "description": "Flood fill an area"
+  },
+  "PSET Pixel": {
+    "prefix": ["pset", "PSET"],
+    "body": "PSET (${1:x}, ${2:y}), ${3:_RGB32(255, 255, 255)}",
+    "description": "Set a single pixel"
+  },
+  "_RGB32 Color": {
+    "prefix": ["rgb", "RGB", "_RGB32"],
+    "body": "_RGB32(${1:255}, ${2:255}, ${3:255}${4:, 255})",
+    "description": "Create a 32-bit color value (R, G, B, optional Alpha)"
+  },
+  "_RGBA32 Color": {
+    "prefix": ["rgba", "RGBA", "_RGBA32"],
+    "body": "_RGBA32(${1:255}, ${2:255}, ${3:255}, ${4:255})",
+    "description": "Create a 32-bit color with alpha"
+  },
+  "Load and Display Image": {
+    "prefix": ["loadimage", "LOADIMAGE", "image"],
+    "body": [
+      "DIM ${1:img} AS LONG",
+      "${1:img} = _LOADIMAGE(\"${2:filename.png}\", 32)",
+      "IF ${1:img} < -1 THEN",
+      "\t_PUTIMAGE (${3:0}, ${4:0}), ${1:img}",
+      "\t_FREEIMAGE ${1:img}",
+      "END IF"
+    ],
+    "description": "Load and display an image file"
+  },
+  "Play Sound": {
+    "prefix": ["playsound", "PLAYSOUND", "sound"],
+    "body": [
+      "DIM ${1:snd} AS LONG",
+      "${1:snd} = _SNDOPEN(\"${2:filename.wav}\")",
+      "IF ${1:snd} THEN",
+      "\t_SNDPLAY ${1:snd}",
+      "\t$0",
+      "END IF"
+    ],
+    "description": "Load and play a sound file"
+  },
+  "Memory Block": {
+    "prefix": ["mem", "MEM", "_MEM"],
+    "body": [
+      "DIM ${1:m} AS _MEM",
+      "${1:m} = _MEM(${2:arrayOrVariable})",
+      "$0",
+      "_MEMFREE ${1:m}"
+    ],
+    "description": "Work with memory blocks"
+  },
+  "$INCLUDE": {
+    "prefix": ["include", "INCLUDE", "$INCLUDE"],
+    "body": "'$INCLUDE: '${1:filename.bi}'",
+    "description": "Include another source file"
+  },
+  "Clipboard Get": {
+    "prefix": ["clipboardget", "CLIPBOARDGET"],
+    "body": "${1:text$} = _CLIPBOARD$",
+    "description": "Get text from clipboard"
+  },
+  "Clipboard Set": {
+    "prefix": ["clipboardset", "CLIPBOARDSET"],
+    "body": "_CLIPBOARD$ = ${1:text$}",
+    "description": "Set clipboard text"
+  },
+  "File Exists Check": {
+    "prefix": ["fileexists", "FILEEXISTS"],
+    "body": "IF _FILEEXISTS(\"${1:filename}\") THEN\n\t$0\nEND IF",
+    "description": "Check if a file exists"
+  },
+  "Directory Exists Check": {
+    "prefix": ["direxists", "DIREXISTS"],
+    "body": "IF _DIREXISTS(\"${1:dirname}\") THEN\n\t$0\nEND IF",
+    "description": "Check if a directory exists"
+  },
+  "FPS Counter": {
+    "prefix": ["fps", "FPS"],
+    "body": [
+      "DIM SHARED fps AS INTEGER, frameCount AS INTEGER, lastTime AS DOUBLE",
+      "",
+      "SUB UpdateFPS",
+      "\tframeCount = frameCount + 1",
+      "\tIF TIMER - lastTime >= 1 THEN",
+      "\t\tfps = frameCount",
+      "\t\tframeCount = 0",
+      "\t\tlastTime = TIMER",
+      "\tEND IF",
+      "END SUB"
+    ],
+    "description": "FPS counter subroutine"
+  },
+  "Collision Detection": {
+    "prefix": ["collision", "COLLISION", "aabb"],
+    "body": [
+      "FUNCTION Collision%% (x1, y1, w1, h1, x2, y2, w2, h2)",
+      "\tIF x1 < x2 + w2 AND x1 + w1 > x2 THEN",
+      "\t\tIF y1 < y2 + h2 AND y1 + h1 > y2 THEN",
+      "\t\t\tCollision%% = -1",
+      "\t\t\tEXIT FUNCTION",
+      "\t\tEND IF",
+      "\tEND IF",
+      "\tCollision%% = 0",
+      "END FUNCTION"
+    ],
+    "description": "AABB collision detection function"
+  },
+  "Clamp Value": {
+    "prefix": ["clamp", "CLAMP"],
+    "body": [
+      "FUNCTION Clamp~& (value AS LONG, minVal AS LONG, maxVal AS LONG)",
+      "\tIF value < minVal THEN Clamp~& = minVal: EXIT FUNCTION",
+      "\tIF value > maxVal THEN Clamp~& = maxVal: EXIT FUNCTION",
+      "\tClamp~& = value",
+      "END FUNCTION"
+    ],
+    "description": "Clamp a value between min and max"
+  },
+  "Lerp Function": {
+    "prefix": ["lerp", "LERP"],
+    "body": [
+      "FUNCTION Lerp! (a AS SINGLE, b AS SINGLE, t AS SINGLE)",
+      "\tLerp! = a + (b - a) * t",
+      "END FUNCTION"
+    ],
+    "description": "Linear interpolation function"
   }
 }

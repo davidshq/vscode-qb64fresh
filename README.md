@@ -15,6 +15,8 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 - **Hover Information** - View types and documentation on hover
 - **Code Completion** - Keywords, built-in functions (240+), and user symbols
 - **Signature Help** - Parameter hints for 50+ built-in functions
+- **Document Symbols** (`Ctrl+Shift+O`) - Navigate to SUBs, FUNCTIONs, and TYPEs
+- **Workspace Symbols** (`Ctrl+T`) - Search symbols across all open files
 
 ### Build & Run
 - **Build** (`Ctrl+Shift+B`) - Compile the current BASIC file
@@ -29,6 +31,7 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 ### Code Linting
 - **Lint Document** - Check the current file for issues using qb64fresh-lint
 - **Lint All Files** - Check all BASIC files in the workspace
+- **Quick Fixes** - Click lightbulb or `Ctrl+.` for suggested fixes
 - Automatic linting on save (enabled by default)
 - Optional lint-as-you-type with 500ms debounce
 - Configurable presets: `default`, `permissive`, `strict`, `pedantic`

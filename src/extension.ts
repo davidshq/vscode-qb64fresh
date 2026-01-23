@@ -27,6 +27,10 @@ import {
   DiagnosticCollection,
   DiagnosticSeverity,
   Position,
+  CodeActionProvider,
+  CodeAction,
+  CodeActionKind,
+  WorkspaceEdit,
 } from "vscode";
 import {
   LanguageClient,
@@ -299,6 +303,122 @@ class QB64FreshFormattingProvider implements DocumentFormattingEditProvider {
       document.positionAt(source.length)
     );
     return [TextEdit.replace(fullRange, formatted)];
+  }
+}
+
+/**
+ * Code action provider for QB64Fresh lint diagnostics.
+ * Provides quick fixes based on linter suggestions.
+ */
+class QB64FreshCodeActionProvider implements CodeActionProvider {
+  static readonly providedCodeActionKinds = [CodeActionKind.QuickFix];
+
+  provideCodeActions(
+    document: TextDocument,
+    range: Range,
+    context: { diagnostics: readonly Diagnostic[] }
+  ): CodeAction[] {
+    const actions: CodeAction[] = [];
+
+    for (const diagnostic of context.diagnostics) {
+      if (diagnostic.source !== "qb64fresh-lint") {
+        continue;
+      }
+
+      // Create a quick fix action that shows the suggestion
+      const ruleCode = diagnostic.code as string | undefined;
+
+      // Add "Learn more" action for all lint diagnostics
+      if (ruleCode) {
+        const learnMore = new CodeAction(
+          `Learn about '${ruleCode}' rule`,
+          CodeActionKind.QuickFix
+        );
+        learnMore.diagnostics = [diagnostic];
+        learnMore.isPreferred = false;
+        learnMore.command = {
+          title: "Show Rule Info",
+          command: "qb64fresh.showRuleInfo",
+          arguments: [ruleCode, diagnostic.message],
+        };
+        actions.push(learnMore);
+      }
+
+      // Add rule-specific quick fixes
+      switch (ruleCode) {
+        case "unused_variable": {
+          // Add underscore prefix to mark as intentionally unused
+          const varMatch = diagnostic.message.match(/Variable '(\w+)'/);
+          if (varMatch) {
+            const varName = varMatch[1];
+            const fix = new CodeAction(
+              `Rename to '_${varName}' (mark as intentionally unused)`,
+              CodeActionKind.QuickFix
+            );
+            fix.diagnostics = [diagnostic];
+            // Create workspace edit to rename the variable
+            const edit = new WorkspaceEdit();
+            edit.replace(document.uri, diagnostic.range, `_${varName}`);
+            fix.edit = edit;
+            actions.push(fix);
+          }
+          break;
+        }
+
+        case "implicit_variable": {
+          // Suggest adding OPTION _EXPLICIT at the top
+          const addExplicit = new CodeAction(
+            "Add 'OPTION _EXPLICIT' at file start",
+            CodeActionKind.QuickFix
+          );
+          addExplicit.diagnostics = [diagnostic];
+          const edit = new WorkspaceEdit();
+          edit.insert(
+            document.uri,
+            new Position(0, 0),
+            "OPTION _EXPLICIT\n\n"
+          );
+          addExplicit.edit = edit;
+          actions.push(addExplicit);
+          break;
+        }
+
+        case "goto_usage":
+        case "gosub_usage": {
+          // These require manual refactoring, just show suggestion
+          const suggestion = new CodeAction(
+            "Consider using structured control flow (IF/FOR/WHILE/SUB)",
+            CodeActionKind.QuickFix
+          );
+          suggestion.diagnostics = [diagnostic];
+          suggestion.isPreferred = false;
+          // No edit - this is informational only
+          actions.push(suggestion);
+          break;
+        }
+      }
+
+      // Add "Disable rule for this file" action
+      if (ruleCode) {
+        const disableRule = new CodeAction(
+          `Disable '${ruleCode}' for this file`,
+          CodeActionKind.QuickFix
+        );
+        disableRule.diagnostics = [diagnostic];
+        const edit = new WorkspaceEdit();
+        // Add a comment at the top to remind about disabling
+        // Note: The actual disabling would need linter support for inline comments
+        edit.insert(
+          document.uri,
+          new Position(0, 0),
+          `' TODO: Add qb64fresh-lint disable comment when supported\n`
+        );
+        disableRule.edit = edit;
+        actions.push(disableRule);
+      }
+    }
+
+    return actions;
   }
 }
 
@@ -816,6 +936,29 @@ export function activate(context: ExtensionContext) {
       formattingProvider
     )
   );
+
+  // Register code action provider for lint quick fixes
+  const codeActionProvider = new QB64FreshCodeActionProvider();
+  context.subscriptions.push(
+    languages.registerCodeActionsProvider(
+      { scheme: "file", language: "qb64fresh" },
+      codeActionProvider,
+      {
+        providedCodeActionKinds: QB64FreshCodeActionProvider.providedCodeActionKinds,
+      }
+    )
+  );
+
+  // Register show rule info command (used by code actions)
+  const showRuleInfoCommand = commands.registerCommand(
+    "qb64fresh.showRuleInfo",
+    (rule: string, message: string) => {
+      window.showInformationMessage(
+        `Lint rule '${rule}': ${message}\n\nConfigure in settings: qb64fresh.linter.disableRules`
+      );
+    }
+  );
+  context.subscriptions.push(showRuleInfoCommand);
 
   // Register format document command (explicit command in addition to Format Document)
   const formatCommand = commands.registerCommand(

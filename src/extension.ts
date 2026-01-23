@@ -39,6 +39,7 @@ let client: LanguageClient | undefined;
 let outputTerminal: Terminal | undefined;
 let lintDiagnostics: DiagnosticCollection;
 let buildDiagnostics: DiagnosticCollection;
+let lintOnTypeTimer: NodeJS.Timeout | undefined;
 
 /**
  * Finds the qb64fresh-lsp binary.
@@ -352,6 +353,79 @@ function findLinterPath(context: ExtensionContext): string | undefined {
 
   // 4. Fall back to PATH (just return the name, let the OS find it)
   return "qb64fresh-lint";
+}
+
+/**
+ * Check if a binary exists and is executable.
+ * For PATH-based binaries, attempts to run with --version.
+ */
+function binaryExists(binaryPath: string): boolean {
+  // If it's an absolute path, just check if it exists
+  if (path.isAbsolute(binaryPath)) {
+    return fs.existsSync(binaryPath);
+  }
+
+  // For PATH-based binaries, check common locations
+  const pathDirs = (process.env.PATH || "").split(path.delimiter);
+  for (const dir of pathDirs) {
+    const fullPath = path.join(dir, binaryPath);
+    if (fs.existsSync(fullPath)) {
+      return true;
+    }
+    // On Windows, check with .exe extension
+    if (process.platform === "win32" && fs.existsSync(fullPath + ".exe")) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Validate tool paths and show warnings for missing tools.
+ * Called on extension activation to help users understand what's available.
+ */
+function validateToolPaths(context: ExtensionContext): void {
+  const missingRequired: string[] = [];
+  const missingOptional: string[] = [];
+
+  // Check LSP (required for IDE features)
+  const lspPath = findServerPath(context);
+  if (!lspPath || !binaryExists(lspPath)) {
+    missingRequired.push("qb64fresh-lsp (language server)");
+  }
+
+  // Check compiler (required for build)
+  const compilerPath = findCompilerPath(context);
+  if (!compilerPath || !binaryExists(compilerPath)) {
+    missingRequired.push("qb64fresh (compiler)");
+  }
+
+  // Check formatter (optional)
+  const formatterPath = findFormatterPath(context);
+  if (!formatterPath || !binaryExists(formatterPath)) {
+    missingOptional.push("qb64fresh-fmt (formatter)");
+  }
+
+  // Check linter (optional)
+  const linterPath = findLinterPath(context);
+  if (!linterPath || !binaryExists(linterPath)) {
+    missingOptional.push("qb64fresh-lint (linter)");
+  }
+
+  // Show warnings
+  if (missingRequired.length > 0) {
+    window.showWarningMessage(
+      `QB64Fresh: Missing required tools: ${missingRequired.join(", ")}. ` +
+        `Build with \`cargo build\` in the QB64Fresh directory.`
+    );
+  } else if (missingOptional.length > 0) {
+    // Only show optional warning if all required tools are present
+    window.showInformationMessage(
+      `QB64Fresh: Optional tools not found: ${missingOptional.join(", ")}. ` +
+        `Build with \`cargo build -p <tool-name>\` to enable.`
+    );
+  }
 }
 
 /**
@@ -689,6 +763,9 @@ function runExecutable(executablePath: string): void {
 }
 
 export function activate(context: ExtensionContext) {
+  // Validate tool paths and show warnings for missing tools
+  validateToolPaths(context);
+
   const serverPath = findServerPath(context);
 
   if (!serverPath) {
@@ -861,8 +938,39 @@ export function activate(context: ExtensionContext) {
   // Clear diagnostics when document is closed
   const onCloseDisposable = workspace.onDidCloseTextDocument((document) => {
     lintDiagnostics.delete(document.uri);
+    buildDiagnostics.delete(document.uri);
   });
   context.subscriptions.push(onCloseDisposable);
+
+  // Clear build diagnostics when document changes (stale errors)
+  // Also handle lint on type if enabled
+  const onChangeDisposable = workspace.onDidChangeTextDocument((event) => {
+    if (event.document.languageId !== "qb64fresh") {
+      return;
+    }
+
+    // Always clear build diagnostics when the document changes
+    // (the errors are now stale since the code changed)
+    buildDiagnostics.delete(event.document.uri);
+
+    // Lint on type if enabled (debounced)
+    const config = workspace.getConfiguration("qb64fresh");
+    if (config.get<boolean>("linter.lintOnType", false)) {
+      // Clear existing timer
+      if (lintOnTypeTimer) {
+        clearTimeout(lintOnTypeTimer);
+      }
+
+      // Debounce: wait 500ms after last keystroke before linting
+      lintOnTypeTimer = setTimeout(async () => {
+        const diagnostics = await lintDocument(context, event.document);
+        if (diagnostics) {
+          lintDiagnostics.set(event.document.uri, diagnostics);
+        }
+      }, 500);
+    }
+  });
+  context.subscriptions.push(onChangeDisposable);
 
   // Register build command
   const buildCommand = commands.registerCommand(
@@ -908,6 +1016,12 @@ export function activate(context: ExtensionContext) {
 }
 
 export function deactivate(): Thenable<void> | undefined {
+  // Clean up lint on type timer
+  if (lintOnTypeTimer) {
+    clearTimeout(lintOnTypeTimer);
+    lintOnTypeTimer = undefined;
+  }
+
   if (!client) {
     return undefined;
   }

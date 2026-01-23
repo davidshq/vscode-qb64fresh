@@ -8,6 +8,7 @@
 
 import * as path from "path";
 import * as fs from "fs";
+import { execFile } from "child_process";
 import {
   workspace,
   ExtensionContext,
@@ -15,6 +16,13 @@ import {
   commands,
   Uri,
   Terminal,
+  languages,
+  TextDocument,
+  TextEdit,
+  Range,
+  DocumentFormattingEditProvider,
+  FormattingOptions,
+  CancellationToken,
 } from "vscode";
 import {
   LanguageClient,
@@ -130,6 +138,161 @@ function findCompilerPath(context: ExtensionContext): string | undefined {
 
   // 4. Fall back to PATH (just return the name, let the OS find it)
   return "qb64fresh";
+}
+
+/**
+ * Finds the qb64fresh-fmt formatter binary.
+ *
+ * Search order:
+ * 1. User-configured path in settings
+ * 2. Sibling QB64Fresh project debug build
+ * 3. Sibling QB64Fresh project release build
+ * 4. System PATH
+ */
+function findFormatterPath(context: ExtensionContext): string | undefined {
+  // 1. Check user configuration
+  const config = workspace.getConfiguration("qb64fresh");
+  const configuredPath = config.get<string>("formatterPath");
+  if (configuredPath && configuredPath.trim() !== "") {
+    if (fs.existsSync(configuredPath)) {
+      return configuredPath;
+    }
+    window.showWarningMessage(
+      `Configured qb64fresh-fmt path not found: ${configuredPath}`
+    );
+  }
+
+  // 2. Check sibling QB64Fresh project (debug build)
+  const extensionDir = context.extensionPath;
+  const siblingDebug = path.join(
+    extensionDir,
+    "..",
+    "QB64Fresh",
+    "target",
+    "debug",
+    "qb64fresh-fmt"
+  );
+  if (fs.existsSync(siblingDebug)) {
+    return siblingDebug;
+  }
+
+  // 3. Check sibling QB64Fresh project (release build)
+  const siblingRelease = path.join(
+    extensionDir,
+    "..",
+    "QB64Fresh",
+    "target",
+    "release",
+    "qb64fresh-fmt"
+  );
+  if (fs.existsSync(siblingRelease)) {
+    return siblingRelease;
+  }
+
+  // 4. Fall back to PATH (just return the name, let the OS find it)
+  return "qb64fresh-fmt";
+}
+
+/**
+ * Build command-line arguments for the formatter based on settings.
+ */
+function getFormatterArgs(): string[] {
+  const config = workspace.getConfiguration("qb64fresh");
+  const args: string[] = ["--stdout", "--quiet", "-"];
+
+  // Style preset
+  const style = config.get<string>("formatter.style");
+  if (style && style !== "default") {
+    args.push("--style", style);
+  }
+
+  // Keyword case
+  const keywordCase = config.get<string>("formatter.keywordCase");
+  if (keywordCase && keywordCase !== "upper") {
+    args.push("--keyword-case", keywordCase);
+  }
+
+  // Indent width
+  const indentWidth = config.get<number>("formatter.indentWidth");
+  if (indentWidth && indentWidth !== 4) {
+    args.push("--indent-width", indentWidth.toString());
+  }
+
+  return args;
+}
+
+/**
+ * Format BASIC source code using the qb64fresh-fmt formatter.
+ *
+ * @param context - Extension context for finding the formatter binary
+ * @param source - Source code to format
+ * @returns Formatted source code, or undefined on error
+ */
+async function formatSource(
+  context: ExtensionContext,
+  source: string
+): Promise<string | undefined> {
+  const formatterPath = findFormatterPath(context);
+  if (!formatterPath) {
+    window.showErrorMessage(
+      "Could not find qb64fresh-fmt. Please build it with `cargo build -p qb64fresh-fmt` in the QB64Fresh directory."
+    );
+    return undefined;
+  }
+
+  try {
+    const args = getFormatterArgs();
+
+    // The formatter reads from stdin when '-' is passed
+    // We need to spawn with stdin input
+    return await new Promise<string>((resolve, reject) => {
+      const proc = execFile(
+        formatterPath,
+        args,
+        { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+        (error: Error | null, stdout: string, stderr: string) => {
+          if (error) {
+            reject(new Error(stderr || error.message));
+          } else {
+            resolve(stdout);
+          }
+        }
+      );
+      proc.stdin?.write(source);
+      proc.stdin?.end();
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    window.showErrorMessage(`Formatting failed: ${message}`);
+    return undefined;
+  }
+}
+
+/**
+ * Document formatting provider for QB64Fresh BASIC files.
+ */
+class QB64FreshFormattingProvider implements DocumentFormattingEditProvider {
+  constructor(private context: ExtensionContext) {}
+
+  async provideDocumentFormattingEdits(
+    document: TextDocument,
+    _options: FormattingOptions,
+    _token: CancellationToken
+  ): Promise<TextEdit[] | undefined> {
+    const source = document.getText();
+    const formatted = await formatSource(this.context, source);
+
+    if (!formatted || formatted === source) {
+      return undefined;
+    }
+
+    // Replace the entire document with formatted content
+    const fullRange = new Range(
+      document.positionAt(0),
+      document.positionAt(source.length)
+    );
+    return [TextEdit.replace(fullRange, formatted)];
+  }
 }
 
 /**
@@ -261,6 +424,44 @@ export function activate(context: ExtensionContext) {
 
   // Start the client (also starts the server)
   client.start();
+
+  // Register document formatting provider
+  const formattingProvider = new QB64FreshFormattingProvider(context);
+  context.subscriptions.push(
+    languages.registerDocumentFormattingEditProvider(
+      { scheme: "file", language: "qb64fresh" },
+      formattingProvider
+    )
+  );
+
+  // Register format document command (explicit command in addition to Format Document)
+  const formatCommand = commands.registerCommand(
+    "qb64fresh.formatDocument",
+    async () => {
+      const editor = window.activeTextEditor;
+      if (!editor || editor.document.languageId !== "qb64fresh") {
+        window.showErrorMessage("No QB64Fresh BASIC file is active");
+        return;
+      }
+
+      const source = editor.document.getText();
+      const formatted = await formatSource(context, source);
+
+      if (formatted && formatted !== source) {
+        const fullRange = new Range(
+          editor.document.positionAt(0),
+          editor.document.positionAt(source.length)
+        );
+        await editor.edit((editBuilder) => {
+          editBuilder.replace(fullRange, formatted);
+        });
+        window.showInformationMessage("Document formatted");
+      } else if (formatted === source) {
+        window.showInformationMessage("Document already formatted");
+      }
+    }
+  );
+  context.subscriptions.push(formatCommand);
 
   // Register build command
   const buildCommand = commands.registerCommand(

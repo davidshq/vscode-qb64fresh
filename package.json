@@ -14,8 +14,12 @@
     "vscode": "^1.75.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Formatters"
   ],
+  "capabilities": {
+    "documentFormattingProvider": true
+  },
   "activationEvents": [
     "onLanguage:qb64fresh"
   ],
@@ -66,6 +70,12 @@
         "title": "Build and Run",
         "category": "QB64Fresh",
         "icon": "$(run-all)"
+      },
+      {
+        "command": "qb64fresh.formatDocument",
+        "title": "Format Document",
+        "category": "QB64Fresh",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -126,6 +136,35 @@
           "type": "string",
           "default": "",
           "description": "Path to the qb64fresh compiler binary. Leave empty for auto-detection."
+        },
+        "qb64fresh.formatterPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the qb64fresh-fmt formatter binary. Leave empty for auto-detection."
+        },
+        "qb64fresh.formatOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically format BASIC files on save."
+        },
+        "qb64fresh.formatter.style": {
+          "type": "string",
+          "enum": ["default", "minimal", "qb64", "pretty"],
+          "default": "default",
+          "description": "Formatting style preset."
+        },
+        "qb64fresh.formatter.keywordCase": {
+          "type": "string",
+          "enum": ["upper", "lower", "title", "preserve"],
+          "default": "upper",
+          "description": "Keyword capitalization style."
+        },
+        "qb64fresh.formatter.indentWidth": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Number of spaces per indent level."
         },
         "qb64fresh.trace.server": {
           "type": "string",

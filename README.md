@@ -4,25 +4,46 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 
 ## Features
 
+### Syntax Support
 - **Syntax Highlighting** - Colors for keywords, strings, numbers, comments
-- **Real-time Diagnostics** - Errors and warnings as you type
-- **Hover Information** - Token information on hover
 - **Smart Editing** - Auto-closing brackets, comment toggling, code folding
+
+### Language Server Features
+- **Real-time Diagnostics** - Errors and warnings as you type
+- **Go-to-Definition** - Jump to variable, function, and SUB definitions
+- **Find References** - Find all usages of a symbol
+- **Hover Information** - View types and documentation on hover
+- **Code Completion** - Keywords, built-in functions (240+), and user symbols
+- **Signature Help** - Parameter hints for 50+ built-in functions
+
+### Build & Run
+- **Build** (`Ctrl+Shift+B`) - Compile the current BASIC file
+- **Run** - Execute the compiled program
+- **Build and Run** (`F5`) - Compile and execute in one action
+
+### Code Formatting
+- **Format Document** (`Shift+Alt+F`) - Format the current file using qb64fresh-fmt
+- Configurable keyword case, indentation, and style presets
+- Supports format on save (when enabled)
 
 ## Requirements
 
-This extension requires the `qb64fresh-lsp` language server binary.
+This extension requires the following QB64Fresh binaries:
+- `qb64fresh-lsp` - Language server (required for IDE features)
+- `qb64fresh` - Compiler (required for Build commands)
+- `qb64fresh-fmt` - Formatter (optional, for Format Document)
 
 ### Building from Source
 
 1. Clone the QB64Fresh repository:
    ```bash
-   git clone https://github.com/TODO/qb64fresh
+   git clone https://github.com/davidshq/qb64fresh
    cd QB64Fresh
-   cargo build
+   cargo build --release
+   cargo build --release -p qb64fresh-fmt
    ```
 
-2. The extension will automatically detect the built binary in `../QB64Fresh/target/debug/qb64fresh-lsp`
+2. The extension will automatically detect built binaries in `../QB64Fresh/target/release/`
 
 ### Manual Configuration
 
@@ -30,8 +51,16 @@ Set `qb64fresh.serverPath` in your VSCode settings to point to the language serv
 
 ## Extension Settings
 
-- `qb64fresh.serverPath` - Path to the qb64fresh-lsp binary (leave empty for auto-detection)
-- `qb64fresh.trace.server` - Traces communication between VSCode and the language server
+| Setting | Description | Default |
+|---------|-------------|---------|
+| `qb64fresh.serverPath` | Path to the qb64fresh-lsp binary | Auto-detect |
+| `qb64fresh.compilerPath` | Path to the qb64fresh compiler binary | Auto-detect |
+| `qb64fresh.formatterPath` | Path to the qb64fresh-fmt formatter binary | Auto-detect |
+| `qb64fresh.formatOnSave` | Automatically format BASIC files on save | `false` |
+| `qb64fresh.formatter.style` | Formatting style preset (`default`, `minimal`, `qb64`, `pretty`) | `default` |
+| `qb64fresh.formatter.keywordCase` | Keyword capitalization (`upper`, `lower`, `title`, `preserve`) | `upper` |
+| `qb64fresh.formatter.indentWidth` | Spaces per indent level (1-8) | `4` |
+| `qb64fresh.trace.server` | Traces communication between VSCode and the language server | `off` |
 
 ## Development
 
@@ -56,10 +85,48 @@ This creates a `.vsix` file that can be installed in VSCode.
 
 ## Supported File Types
 
-- `.bas` - BASIC source files
-- `.bi` - BASIC include files (declarations)
-- `.bm` - BASIC module files (implementations)
+| Extension | Description |
+|-----------|-------------|
+| `.bas` | BASIC source files |
+| `.bi` | BASIC include files (declarations) |
+| `.bm` | BASIC module files (implementations) |
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `F5` | Build and Run |
+| `Ctrl+Shift+B` | Build |
+| `Shift+Alt+F` | Format Document |
+| `F12` | Go to Definition |
+| `Shift+F12` | Find All References |
+| `Ctrl+Space` | Trigger Completion |
+| `Ctrl+Shift+Space` | Trigger Signature Help |
+| `Ctrl+/` | Toggle Line Comment |
+
+## Troubleshooting
+
+### Extension not activating
+- Ensure a `.bas` file is open
+- Check that `qb64fresh-lsp` is built and accessible
+
+### No diagnostics showing
+- Enable tracing: Set `qb64fresh.trace.server` to `verbose`
+- Check the Output panel for "QB64Fresh Language Server"
+
+### Language server not found
+- Set `qb64fresh.serverPath` explicitly in settings
+- Verify the binary exists and is executable
+
+## Related Projects
+
+- [QB64Fresh Compiler](../QB64Fresh/) - The modern QB64 compiler
+- [QB64 Phoenix Edition](https://qb64phoenix.com/) - The original QB64 project
 
 ## License
 
 MIT
+
+---
+
+*Works with QB64Fresh compiler (99.1% QB4.5 compatible)*

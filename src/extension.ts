@@ -38,6 +38,7 @@ import {
 let client: LanguageClient | undefined;
 let outputTerminal: Terminal | undefined;
 let lintDiagnostics: DiagnosticCollection;
+let buildDiagnostics: DiagnosticCollection;
 
 /**
  * Finds the qb64fresh-lsp binary.
@@ -531,28 +532,56 @@ async function lintWorkspace(
 }
 
 /**
- * Gets or creates the output terminal for running programs.
+ * Parse compiler output for errors and convert to diagnostics.
+ *
+ * Compiler output format:
+ * - "Parse errors:" or "Semantic errors:" header
+ * - "  line N: message" for each error
  */
-function getTerminal(): Terminal {
-  if (outputTerminal && outputTerminal.exitStatus === undefined) {
-    return outputTerminal;
+function parseCompilerErrors(
+  output: string,
+  document: TextDocument
+): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+
+  // Match error lines: "  line N: message"
+  const errorRegex = /^\s*line\s+(\d+):\s*(.+)$/gm;
+  let match;
+
+  while ((match = errorRegex.exec(output)) !== null) {
+    const lineNum = parseInt(match[1], 10) - 1; // Convert to 0-based
+    const message = match[2];
+
+    // Clamp line number to valid range
+    const line = Math.max(0, Math.min(lineNum, document.lineCount - 1));
+    const lineText = document.lineAt(line).text;
+    const range = new Range(
+      new Position(line, 0),
+      new Position(line, lineText.length)
+    );
+
+    const diagnostic = new Diagnostic(
+      range,
+      message,
+      DiagnosticSeverity.Error
+    );
+    diagnostic.source = "qb64fresh";
+
+    diagnostics.push(diagnostic);
   }
-  outputTerminal = window.createTerminal("QB64Fresh");
-  return outputTerminal;
+
+  return diagnostics;
 }
 
 /**
- * Builds the current BASIC file.
+ * Build a file and capture errors to the Problems panel.
  *
- * @param context - Extension context
- * @param fileUri - Optional URI of file to build (uses active editor if not provided)
- * @returns Promise resolving to the output executable path, or undefined on failure
+ * @returns Output path if build succeeded, undefined if failed
  */
-async function buildFile(
+async function buildFileWithDiagnostics(
   context: ExtensionContext,
   fileUri?: Uri
 ): Promise<string | undefined> {
-  // Get the file to build
   const uri = fileUri ?? window.activeTextEditor?.document.uri;
   if (!uri) {
     window.showErrorMessage("No BASIC file is open");
@@ -570,7 +599,6 @@ async function buildFile(
   const baseName = path.basename(filePath, path.extname(filePath));
   const outputPath = path.join(fileDir, baseName);
 
-  // Find compiler
   const compilerPath = findCompilerPath(context);
   if (!compilerPath) {
     window.showErrorMessage(
@@ -579,24 +607,67 @@ async function buildFile(
     return undefined;
   }
 
-  // Show progress
+  // Clear previous build diagnostics for this file
+  buildDiagnostics.delete(uri);
+
   return window.withProgress(
     {
       location: { viewId: "explorer" },
       title: "Building...",
     },
     async () => {
-      const terminal = getTerminal();
-      terminal.show();
+      try {
+        const result = await new Promise<{ stdout: string; stderr: string }>(
+          (resolve, reject) => {
+            execFile(
+              compilerPath,
+              [filePath, "-o", outputPath, "--emit-c"],
+              { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+              (error, stdout, stderr) => {
+                // Always resolve - we'll check the output for errors
+                resolve({ stdout: stdout || "", stderr: stderr || "" });
+              }
+            );
+          }
+        );
 
-      // Build command: qb64fresh input.bas -o output
-      terminal.sendText(`"${compilerPath}" "${filePath}" -o "${outputPath}"`);
+        const output = result.stdout + result.stderr;
 
-      // We can't easily detect when the build finishes in a terminal,
-      // so we return the expected output path and let the user see results
-      return outputPath;
+        // Check for errors in output
+        if (
+          output.includes("Parse errors:") ||
+          output.includes("Semantic errors:")
+        ) {
+          const diagnostics = parseCompilerErrors(output, document);
+          buildDiagnostics.set(uri, diagnostics);
+
+          window.showErrorMessage(
+            `Build failed with ${diagnostics.length} error${diagnostics.length === 1 ? "" : "s"}`
+          );
+          return undefined;
+        }
+
+        // Build succeeded
+        window.showInformationMessage("Build succeeded");
+        return outputPath;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        window.showErrorMessage(`Build failed: ${message}`);
+        return undefined;
+      }
     }
   );
+}
+
+/**
+ * Gets or creates the output terminal for running programs.
+ */
+function getTerminal(): Terminal {
+  if (outputTerminal && outputTerminal.exitStatus === undefined) {
+    return outputTerminal;
+  }
+  outputTerminal = window.createTerminal("QB64Fresh");
+  return outputTerminal;
 }
 
 /**
@@ -698,9 +769,12 @@ export function activate(context: ExtensionContext) {
   );
   context.subscriptions.push(formatCommand);
 
-  // Create diagnostics collection for linter
+  // Create diagnostics collections
   lintDiagnostics = languages.createDiagnosticCollection("qb64fresh-lint");
   context.subscriptions.push(lintDiagnostics);
+
+  buildDiagnostics = languages.createDiagnosticCollection("qb64fresh-build");
+  context.subscriptions.push(buildDiagnostics);
 
   // Register lint document command
   const lintCommand = commands.registerCommand(
@@ -736,6 +810,36 @@ export function activate(context: ExtensionContext) {
   );
   context.subscriptions.push(lintWorkspaceCommand);
 
+  // Format on save if enabled (runs before save completes)
+  const formatOnSaveDisposable = workspace.onWillSaveTextDocument((event) => {
+    if (event.document.languageId !== "qb64fresh") {
+      return;
+    }
+
+    const config = workspace.getConfiguration("qb64fresh");
+    if (!config.get<boolean>("formatOnSave", false)) {
+      return;
+    }
+
+    // Use waitUntil to apply edits before save
+    event.waitUntil(
+      (async () => {
+        const source = event.document.getText();
+        const formatted = await formatSource(context, source);
+
+        if (formatted && formatted !== source) {
+          const fullRange = new Range(
+            event.document.positionAt(0),
+            event.document.positionAt(source.length)
+          );
+          return [TextEdit.replace(fullRange, formatted)];
+        }
+        return [];
+      })()
+    );
+  });
+  context.subscriptions.push(formatOnSaveDisposable);
+
   // Lint on save if enabled
   const onSaveDisposable = workspace.onDidSaveTextDocument(async (document) => {
     if (document.languageId !== "qb64fresh") {
@@ -764,7 +868,7 @@ export function activate(context: ExtensionContext) {
   const buildCommand = commands.registerCommand(
     "qb64fresh.build",
     async (fileUri?: Uri) => {
-      await buildFile(context, fileUri);
+      await buildFileWithDiagnostics(context, fileUri);
     }
   );
   context.subscriptions.push(buildCommand);
@@ -791,13 +895,10 @@ export function activate(context: ExtensionContext) {
   const buildAndRunCommand = commands.registerCommand(
     "qb64fresh.buildAndRun",
     async (fileUri?: Uri) => {
-      const outputPath = await buildFile(context, fileUri);
+      const outputPath = await buildFileWithDiagnostics(context, fileUri);
       if (outputPath) {
-        // Add a small delay to let the build complete
-        // In a real implementation, we'd wait for build success
-        setTimeout(() => {
-          runExecutable(outputPath);
-        }, 1000);
+        // Build succeeded, run the executable
+        runExecutable(outputPath);
       }
     }
   );

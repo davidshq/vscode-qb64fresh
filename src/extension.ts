@@ -10,6 +10,14 @@ import * as path from "path";
 import * as fs from "fs";
 import { execFile } from "child_process";
 import {
+  Severity,
+  convertSeverity as convertSeverityUtil,
+  parseCompilerOutput,
+  clampLine,
+  extractJsonArray,
+  parseLinterJson,
+} from "./utils";
+import {
   workspace,
   ExtensionContext,
   window,
@@ -770,18 +778,11 @@ function offsetToPosition(document: TextDocument, offset: number): Position {
 
 /**
  * Convert linter severity to VSCode DiagnosticSeverity.
+ * Uses the pure utility function for the mapping logic (testable).
  */
 function convertSeverity(severity: string): DiagnosticSeverity {
-  switch (severity.toLowerCase()) {
-    case "error":
-      return DiagnosticSeverity.Error;
-    case "warning":
-      return DiagnosticSeverity.Warning;
-    case "hint":
-      return DiagnosticSeverity.Hint;
-    default:
-      return DiagnosticSeverity.Information;
-  }
+  // Both enums use same values: 0=Error, 1=Warning, 2=Information, 3=Hint
+  return convertSeverityUtil(severity) as unknown as DiagnosticSeverity;
 }
 
 /**
@@ -831,13 +832,13 @@ async function lintDocument(
       );
     });
 
-    // Parse JSON output - extract just the JSON array part
-    const jsonMatch = output.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) {
+    // Parse JSON output - extract just the JSON array part (uses testable utility)
+    const jsonText = extractJsonArray(output);
+    if (!jsonText) {
       return [];
     }
 
-    const parsedDiagnostics: LintDiagnosticJson[] = JSON.parse(jsonMatch[0]);
+    const parsedDiagnostics = parseLinterJson<LintDiagnosticJson>(jsonText);
 
     // Convert to VSCode diagnostics
     return parsedDiagnostics.map((ld) => {
@@ -898,6 +899,7 @@ async function lintWorkspace(
 
 /**
  * Parse compiler output for errors and convert to diagnostics.
+ * Uses the pure utility function for parsing (testable), then creates VS Code Diagnostics.
  *
  * Compiler output format:
  * - "Parse errors:" or "Semantic errors:" header
@@ -907,18 +909,12 @@ function parseCompilerErrors(
   output: string,
   document: TextDocument
 ): Diagnostic[] {
-  const diagnostics: Diagnostic[] = [];
+  // Use pure utility function for parsing (testable without VS Code)
+  const parsedErrors = parseCompilerOutput(output);
 
-  // Match error lines: "  line N: message"
-  const errorRegex = /^\s*line\s+(\d+):\s*(.+)$/gm;
-  let match;
-
-  while ((match = errorRegex.exec(output)) !== null) {
-    const lineNum = parseInt(match[1], 10) - 1; // Convert to 0-based
-    const message = match[2];
-
+  return parsedErrors.map((error) => {
     // Clamp line number to valid range
-    const line = Math.max(0, Math.min(lineNum, document.lineCount - 1));
+    const line = clampLine(error.line, document.lineCount - 1);
     const lineText = document.lineAt(line).text;
     const range = new Range(
       new Position(line, 0),
@@ -927,15 +923,13 @@ function parseCompilerErrors(
 
     const diagnostic = new Diagnostic(
       range,
-      message,
+      error.message,
       DiagnosticSeverity.Error
     );
     diagnostic.source = "qb64fresh";
 
-    diagnostics.push(diagnostic);
-  }
-
-  return diagnostics;
+    return diagnostic;
+  });
 }
 
 /**

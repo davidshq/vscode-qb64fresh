@@ -168,10 +168,12 @@ The TextMate grammar has a **priority problem**. The `variables` pattern (line 1
 ### 1. Create a Utility Module
 Extract binary finding, path validation, and configuration reading into a separate module.
 
-### 2. Add Integration Tests
-No test files exist. Add:
-- Unit tests for `parseCompilerErrors`, `convertSeverity`
-- Integration tests for formatting/linting
+### 2. ~~Add Integration Tests~~ ✅ DONE
+Added test infrastructure with 25 passing unit tests:
+- `src/utils.ts` - Pure testable functions extracted from extension
+- `src/test/suite/utils.unit.test.ts` - Unit tests for `convertSeverity`, `parseCompilerOutput`, `clampLine`, `extractJsonArray`, `parseLinterJson`
+- `src/test/suite/extension.test.ts` - Integration tests (require VS Code)
+- `npm test` - Run unit tests, `npm run test:integration` - Run integration tests
 
 ### 3. ~~Add `.eslintrc.json`~~ ✅ DONE
 ESLint configuration added with TypeScript support and VS Code extension-appropriate rules.

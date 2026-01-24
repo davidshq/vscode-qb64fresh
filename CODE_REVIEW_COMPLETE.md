@@ -143,6 +143,15 @@ Added `.eslintrc.json` with:
 - VS Code extension-appropriate rules
 - Allows underscore-prefixed unused variables
 
+### Utility Module (config.ts)
+Created `src/config.ts` module with:
+- Binary finding functions (`findServerPath`, `findCompilerPath`, `findFormatterPath`, `findLinterPath`)
+- Path validation (`validateToolPaths`, `getToolStatus`)
+- Configuration reading (`getFormatterArgs`, `getLinterArgs`)
+- Platform utilities (`getBinaryName`, `binaryFileExists`, `binaryExistsInPath`)
+- Logger interface for dependency injection
+- Constants (`MAX_BUFFER_SIZE`, `SIBLING_PROJECT_DIR`, `BINARIES`)
+
 ---
 
 ## ✨ NEW FEATURES ADDED
@@ -204,7 +213,7 @@ Added `.eslintrc.json` with:
 | Bad Practices | 6 | 5 ✅ |
 | Missing Functionality | 15 | 15 ✅ |
 | Documentation Issues | 4 | 4 ✅ |
-| Architectural | 4 | 2 ✅ |
+| Architectural | 4 | 3 ✅ |
 
 ---
 

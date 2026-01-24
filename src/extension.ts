@@ -18,6 +18,19 @@ import {
   parseLinterJson,
 } from "./utils";
 import {
+  MAX_BUFFER_SIZE,
+  Logger,
+  findServerPath,
+  findCompilerPath,
+  findFormatterPath,
+  findLinterPath,
+  getFormatterArgs,
+  getLinterArgs,
+  validateToolPaths,
+  getToolStatus,
+  binaryExistsInPath,
+} from "./config";
+import {
   workspace,
   ExtensionContext,
   window,
@@ -60,10 +73,8 @@ import {
   TransportKind,
 } from "vscode-languageclient/node";
 
-// Constants
-const MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10 MB
+// Constants (others imported from ./config)
 const LINT_DEBOUNCE_MS = 500;
-const SIBLING_PROJECT_DIR = "QB64Fresh";
 
 // Global state
 let client: LanguageClient | undefined;
@@ -100,6 +111,15 @@ function showWarning(message: string): void {
   outputChannel.appendLine(`[WARN] ${message}`);
   window.showWarningMessage(message);
 }
+
+/**
+ * Logger implementation for the config module.
+ * Bridges config module logging to extension's output channel.
+ */
+const configLogger: Logger = {
+  log: (message: string) => log(message),
+  warn: (message: string) => showWarning(message),
+};
 
 /**
  * Check if the workspace is trusted for running code.
@@ -186,130 +206,6 @@ function updateStatusBar(context: ExtensionContext): void {
   }
 
   statusBarItem.show();
-}
-
-/**
- * Gets the platform-specific binary name (adds .exe on Windows).
- */
-function getBinaryName(baseName: string): string {
-  return process.platform === "win32" ? `${baseName}.exe` : baseName;
-}
-
-/**
- * Checks if a binary file exists, accounting for Windows .exe extension.
- */
-function binaryFileExists(binaryPath: string): boolean {
-  if (fs.existsSync(binaryPath)) {
-    return true;
-  }
-  // On Windows, also check with .exe extension
-  if (process.platform === "win32" && fs.existsSync(binaryPath + ".exe")) {
-    return true;
-  }
-  return false;
-}
-
-/**
- * Finds a QB64Fresh binary by name.
- *
- * Search order:
- * 1. User-configured path in settings
- * 2. Sibling QB64Fresh project debug build
- * 3. Sibling QB64Fresh project release build
- * 4. System PATH
- *
- * @param context - Extension context for finding paths
- * @param binaryName - Name of the binary (e.g., "qb64fresh-lsp")
- * @param configKey - Settings key for user-configured path (e.g., "serverPath")
- * @param displayName - Human-readable name for warning messages
- */
-function findBinaryPath(
-  context: ExtensionContext,
-  binaryName: string,
-  configKey: string,
-  displayName: string
-): string | undefined {
-  // 1. Check user configuration
-  const config = workspace.getConfiguration("qb64fresh");
-  const configuredPath = config.get<string>(configKey);
-  if (configuredPath && configuredPath.trim() !== "") {
-    if (binaryFileExists(configuredPath)) {
-      return configuredPath;
-    }
-    showWarning(`Configured ${displayName} path not found: ${configuredPath}`);
-  }
-
-  const extensionDir = context.extensionPath;
-
-  // 2. Check sibling QB64Fresh project (debug build)
-  const siblingDebug = path.join(
-    extensionDir,
-    "..",
-    SIBLING_PROJECT_DIR,
-    "target",
-    "debug",
-    getBinaryName(binaryName)
-  );
-  if (binaryFileExists(siblingDebug)) {
-    return siblingDebug;
-  }
-
-  // 3. Check sibling QB64Fresh project (release build)
-  const siblingRelease = path.join(
-    extensionDir,
-    "..",
-    SIBLING_PROJECT_DIR,
-    "target",
-    "release",
-    getBinaryName(binaryName)
-  );
-  if (binaryFileExists(siblingRelease)) {
-    return siblingRelease;
-  }
-
-  // 4. Fall back to PATH (just return the name, let the OS find it)
-  return binaryName;
-}
-
-// Convenience wrappers for specific binaries
-function findServerPath(context: ExtensionContext): string | undefined {
-  return findBinaryPath(context, "qb64fresh-lsp", "serverPath", "qb64fresh-lsp");
-}
-
-function findCompilerPath(context: ExtensionContext): string | undefined {
-  return findBinaryPath(context, "qb64fresh", "compilerPath", "qb64fresh compiler");
-}
-
-function findFormatterPath(context: ExtensionContext): string | undefined {
-  return findBinaryPath(context, "qb64fresh-fmt", "formatterPath", "qb64fresh-fmt");
-}
-
-/**
- * Build command-line arguments for the formatter based on settings.
- */
-function getFormatterArgs(): string[] {
-  const config = workspace.getConfiguration("qb64fresh");
-  const args: string[] = ["--stdout", "--quiet", "-"];
-
-  // Style preset
-  const style = config.get<string>("formatter.style");
-  if (style && style !== "default") {
-    args.push("--style", style);
-  }
-
-  // Keyword case
-  const keywordCase = config.get<string>("formatter.keywordCase");
-  if (keywordCase && keywordCase !== "upper") {
-    args.push("--keyword-case", keywordCase);
-  }
-
-  // Indent width
-  const indentWidth = config.get<number>("formatter.indentWidth");
-  if (indentWidth && indentWidth !== 4) {
-    args.push("--indent-width", indentWidth.toString());
-  }
-
-  return args;
 }
 
 /**
@@ -658,102 +554,22 @@ class QB64FreshTaskProvider implements TaskProvider {
   }
 }
 
-function findLinterPath(context: ExtensionContext): string | undefined {
-  return findBinaryPath(context, "qb64fresh-lint", "linterPath", "qb64fresh-lint");
-}
-
-/**
- * Check if a binary exists and is executable.
- * For PATH-based binaries, searches the PATH environment variable.
- */
-function binaryExistsInPath(binaryPath: string): boolean {
-  // If it's an absolute path, just check if it exists
-  if (path.isAbsolute(binaryPath)) {
-    return binaryFileExists(binaryPath);
-  }
-
-  // For PATH-based binaries, check common locations
-  const pathDirs = (process.env.PATH || "").split(path.delimiter);
-  for (const dir of pathDirs) {
-    const fullPath = path.join(dir, binaryPath);
-    if (binaryFileExists(fullPath)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
 /**
  * Validate tool paths and show warnings for missing tools.
- * Called on extension activation to help users understand what's available.
+ * Wraps the config module's validateToolPaths with logging.
  */
-function validateToolPaths(context: ExtensionContext): void {
-  const missingRequired: string[] = [];
-  const missingOptional: string[] = [];
+function validateAndReportToolPaths(context: ExtensionContext): void {
+  const result = validateToolPaths(context);
 
-  // Check LSP (required for IDE features)
-  const lspPath = findServerPath(context);
-  if (!lspPath || !binaryExistsInPath(lspPath)) {
-    missingRequired.push("qb64fresh-lsp (language server)");
-  }
-
-  // Check compiler (required for build)
-  const compilerPath = findCompilerPath(context);
-  if (!compilerPath || !binaryExistsInPath(compilerPath)) {
-    missingRequired.push("qb64fresh (compiler)");
-  }
-
-  // Check formatter (optional)
-  const formatterPath = findFormatterPath(context);
-  if (!formatterPath || !binaryExistsInPath(formatterPath)) {
-    missingOptional.push("qb64fresh-fmt (formatter)");
-  }
-
-  // Check linter (optional)
-  const linterPath = findLinterPath(context);
-  if (!linterPath || !binaryExistsInPath(linterPath)) {
-    missingOptional.push("qb64fresh-lint (linter)");
-  }
-
-  // Show warnings
-  if (missingRequired.length > 0) {
+  if (result.missingRequired.length > 0) {
     showWarning(
-      `QB64Fresh: Missing required tools: ${missingRequired.join(", ")}. ` +
+      `QB64Fresh: Missing required tools: ${result.missingRequired.join(", ")}. ` +
         `Build with \`cargo build\` in the QB64Fresh directory.`
     );
-  } else if (missingOptional.length > 0) {
+  } else if (result.missingOptional.length > 0) {
     // Only show optional warning if all required tools are present
-    log(`Optional tools not found: ${missingOptional.join(", ")}`);
+    log(`Optional tools not found: ${result.missingOptional.join(", ")}`);
   }
-}
-
-/**
- * Build command-line arguments for the linter based on settings.
- */
-function getLinterArgs(filePath: string): string[] {
-  const config = workspace.getConfiguration("qb64fresh");
-  const args: string[] = ["--format", "json", filePath];
-
-  // Preset
-  const preset = config.get<string>("linter.preset");
-  if (preset && preset !== "default") {
-    args.unshift("--preset", preset);
-  }
-
-  // Enable rules
-  const enableRules = config.get<string[]>("linter.enableRules") || [];
-  for (const rule of enableRules) {
-    args.unshift("--enable", rule);
-  }
-
-  // Disable rules
-  const disableRules = config.get<string[]>("linter.disableRules") || [];
-  for (const rule of disableRules) {
-    args.unshift("--disable", rule);
-  }
-
-  return args;
 }
 
 /**
@@ -1085,9 +901,9 @@ export function activate(context: ExtensionContext) {
   );
 
   // Validate tool paths and show warnings for missing tools
-  validateToolPaths(context);
+  validateAndReportToolPaths(context);
 
-  const serverPath = findServerPath(context);
+  const serverPath = findServerPath(context, configLogger);
 
   if (!serverPath) {
     showError(

@@ -173,8 +173,8 @@ No test files exist. Add:
 - Unit tests for `parseCompilerErrors`, `convertSeverity`
 - Integration tests for formatting/linting
 
-### 3. Add `.eslintrc.json`
-ESLint is configured but no config file exists in the repo.
+### 3. ~~Add `.eslintrc.json`~~ ✅ DONE
+ESLint configuration added with TypeScript support and VS Code extension-appropriate rules.
 
 ### 4. Consider TypeScript Strict Mode
 While `strict: true` is in tsconfig, consider enabling additional checks like `noUncheckedIndexedAccess`.

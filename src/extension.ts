@@ -21,6 +21,7 @@ import {
   TextEdit,
   Range,
   DocumentFormattingEditProvider,
+  DocumentRangeFormattingEditProvider,
   FormattingOptions,
   CancellationToken,
   Diagnostic,
@@ -31,6 +32,18 @@ import {
   CodeAction,
   CodeActionKind,
   WorkspaceEdit,
+  OutputChannel,
+  StatusBarItem,
+  StatusBarAlignment,
+  Task,
+  TaskDefinition,
+  TaskProvider,
+  TaskScope,
+  TaskGroup,
+  TaskPanelKind,
+  TaskRevealKind,
+  ShellExecution,
+  tasks,
 } from "vscode";
 import {
   LanguageClient,
@@ -39,169 +52,228 @@ import {
   TransportKind,
 } from "vscode-languageclient/node";
 
+// Constants
+const MAX_BUFFER_SIZE = 10 * 1024 * 1024; // 10 MB
+const LINT_DEBOUNCE_MS = 500;
+const SIBLING_PROJECT_DIR = "QB64Fresh";
+
+// Global state
 let client: LanguageClient | undefined;
 let outputTerminal: Terminal | undefined;
 let lintDiagnostics: DiagnosticCollection;
 let buildDiagnostics: DiagnosticCollection;
 let lintOnTypeTimer: NodeJS.Timeout | undefined;
+let outputChannel: OutputChannel;
+let statusBarItem: StatusBarItem;
 
 /**
- * Finds the qb64fresh-lsp binary.
+ * Logging utilities for consistent error handling.
+ * - log(): Debug info to output channel only
+ * - logError(): Errors to output channel (for internal/recoverable errors)
+ * - showError(): User-facing errors (shows message AND logs)
+ * - showWarning(): User-facing warnings (shows message AND logs)
+ */
+function log(message: string): void {
+  outputChannel.appendLine(`[INFO] ${message}`);
+}
+
+function logError(message: string, error?: unknown): void {
+  const errorDetail = error instanceof Error ? error.message : String(error ?? "");
+  outputChannel.appendLine(`[ERROR] ${message}${errorDetail ? `: ${errorDetail}` : ""}`);
+}
+
+function showError(message: string, error?: unknown): void {
+  logError(message, error);
+  const errorDetail = error instanceof Error ? error.message : String(error ?? "");
+  window.showErrorMessage(errorDetail ? `${message}: ${errorDetail}` : message);
+}
+
+function showWarning(message: string): void {
+  outputChannel.appendLine(`[WARN] ${message}`);
+  window.showWarningMessage(message);
+}
+
+/**
+ * Check if the workspace is trusted for running code.
+ * Shows a warning message if not trusted.
+ * @returns true if trusted, false otherwise
+ */
+function requireTrustedWorkspace(operation: string): boolean {
+  if (workspace.isTrusted) {
+    return true;
+  }
+
+  log(`Blocked ${operation} in untrusted workspace`);
+  window.showWarningMessage(
+    `Cannot ${operation} in an untrusted workspace. ` +
+    `Open the Command Palette and run "Workspaces: Manage Workspace Trust" to trust this folder.`
+  );
+  return false;
+}
+
+/**
+ * Tool availability status for the status bar.
+ */
+interface ToolStatus {
+  lsp: boolean;
+  compiler: boolean;
+  formatter: boolean;
+  linter: boolean;
+}
+
+/**
+ * Check which tools are available and update the status bar.
+ */
+function updateStatusBar(context: ExtensionContext): void {
+  // Check workspace trust first
+  if (!workspace.isTrusted) {
+    statusBarItem.text = "$(shield) QB64Fresh: Untrusted";
+    statusBarItem.tooltip = "Workspace is not trusted. Build and Run commands are disabled.\nClick to manage workspace trust.";
+    statusBarItem.command = "workbench.action.manageTrust";
+    statusBarItem.show();
+    return;
+  }
+
+  // Restore default command
+  statusBarItem.command = "qb64fresh.showToolStatus";
+
+  const status: ToolStatus = {
+    lsp: false,
+    compiler: false,
+    formatter: false,
+    linter: false,
+  };
+
+  // Check each tool
+  const lspPath = findServerPath(context);
+  status.lsp = lspPath ? binaryExistsInPath(lspPath) : false;
+
+  const compilerPath = findCompilerPath(context);
+  status.compiler = compilerPath ? binaryExistsInPath(compilerPath) : false;
+
+  const formatterPath = findFormatterPath(context);
+  status.formatter = formatterPath ? binaryExistsInPath(formatterPath) : false;
+
+  const linterPath = findLinterPath(context);
+  status.linter = linterPath ? binaryExistsInPath(linterPath) : false;
+
+  // Build status text
+  const tools: string[] = [];
+  if (status.lsp) tools.push("LSP");
+  if (status.compiler) tools.push("Build");
+  if (status.formatter) tools.push("Fmt");
+  if (status.linter) tools.push("Lint");
+
+  if (tools.length === 0) {
+    statusBarItem.text = "$(warning) QB64Fresh: No tools";
+    statusBarItem.tooltip = "No QB64Fresh tools found. Run `cargo build` in the QB64Fresh directory.";
+  } else if (tools.length < 4) {
+    statusBarItem.text = `$(check) QB64Fresh: ${tools.join(", ")}`;
+    statusBarItem.tooltip = `Available: ${tools.join(", ")}\nMissing: ${
+      ["LSP", "Build", "Fmt", "Lint"].filter((t) => !tools.includes(t)).join(", ") || "none"
+    }`;
+  } else {
+    statusBarItem.text = "$(check) QB64Fresh";
+    statusBarItem.tooltip = "All tools available: LSP, Compiler, Formatter, Linter";
+  }
+
+  statusBarItem.show();
+}
+
+/**
+ * Gets the platform-specific binary name (adds .exe on Windows).
+ */
+function getBinaryName(baseName: string): string {
+  return process.platform === "win32" ? `${baseName}.exe` : baseName;
+}
+
+/**
+ * Checks if a binary file exists, accounting for Windows .exe extension.
+ */
+function binaryFileExists(binaryPath: string): boolean {
+  if (fs.existsSync(binaryPath)) {
+    return true;
+  }
+  // On Windows, also check with .exe extension
+  if (process.platform === "win32" && fs.existsSync(binaryPath + ".exe")) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Finds a QB64Fresh binary by name.
  *
  * Search order:
  * 1. User-configured path in settings
  * 2. Sibling QB64Fresh project debug build
  * 3. Sibling QB64Fresh project release build
  * 4. System PATH
+ *
+ * @param context - Extension context for finding paths
+ * @param binaryName - Name of the binary (e.g., "qb64fresh-lsp")
+ * @param configKey - Settings key for user-configured path (e.g., "serverPath")
+ * @param displayName - Human-readable name for warning messages
  */
+function findBinaryPath(
+  context: ExtensionContext,
+  binaryName: string,
+  configKey: string,
+  displayName: string
+): string | undefined {
+  // 1. Check user configuration
+  const config = workspace.getConfiguration("qb64fresh");
+  const configuredPath = config.get<string>(configKey);
+  if (configuredPath && configuredPath.trim() !== "") {
+    if (binaryFileExists(configuredPath)) {
+      return configuredPath;
+    }
+    showWarning(`Configured ${displayName} path not found: ${configuredPath}`);
+  }
+
+  const extensionDir = context.extensionPath;
+
+  // 2. Check sibling QB64Fresh project (debug build)
+  const siblingDebug = path.join(
+    extensionDir,
+    "..",
+    SIBLING_PROJECT_DIR,
+    "target",
+    "debug",
+    getBinaryName(binaryName)
+  );
+  if (binaryFileExists(siblingDebug)) {
+    return siblingDebug;
+  }
+
+  // 3. Check sibling QB64Fresh project (release build)
+  const siblingRelease = path.join(
+    extensionDir,
+    "..",
+    SIBLING_PROJECT_DIR,
+    "target",
+    "release",
+    getBinaryName(binaryName)
+  );
+  if (binaryFileExists(siblingRelease)) {
+    return siblingRelease;
+  }
+
+  // 4. Fall back to PATH (just return the name, let the OS find it)
+  return binaryName;
+}
+
+// Convenience wrappers for specific binaries
 function findServerPath(context: ExtensionContext): string | undefined {
-  // 1. Check user configuration
-  const config = workspace.getConfiguration("qb64fresh");
-  const configuredPath = config.get<string>("serverPath");
-  if (configuredPath && configuredPath.trim() !== "") {
-    if (fs.existsSync(configuredPath)) {
-      return configuredPath;
-    }
-    window.showWarningMessage(
-      `Configured qb64fresh-lsp path not found: ${configuredPath}`
-    );
-  }
-
-  // 2. Check sibling QB64Fresh project (debug build)
-  const extensionDir = context.extensionPath;
-  const siblingDebug = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "debug",
-    "qb64fresh-lsp"
-  );
-  if (fs.existsSync(siblingDebug)) {
-    return siblingDebug;
-  }
-
-  // 3. Check sibling QB64Fresh project (release build)
-  const siblingRelease = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "release",
-    "qb64fresh-lsp"
-  );
-  if (fs.existsSync(siblingRelease)) {
-    return siblingRelease;
-  }
-
-  // 4. Fall back to PATH (just return the name, let the OS find it)
-  return "qb64fresh-lsp";
+  return findBinaryPath(context, "qb64fresh-lsp", "serverPath", "qb64fresh-lsp");
 }
 
-/**
- * Finds the qb64fresh compiler binary.
- *
- * Search order:
- * 1. User-configured path in settings
- * 2. Sibling QB64Fresh project debug build
- * 3. Sibling QB64Fresh project release build
- * 4. System PATH
- */
 function findCompilerPath(context: ExtensionContext): string | undefined {
-  // 1. Check user configuration
-  const config = workspace.getConfiguration("qb64fresh");
-  const configuredPath = config.get<string>("compilerPath");
-  if (configuredPath && configuredPath.trim() !== "") {
-    if (fs.existsSync(configuredPath)) {
-      return configuredPath;
-    }
-    window.showWarningMessage(
-      `Configured qb64fresh compiler path not found: ${configuredPath}`
-    );
-  }
-
-  // 2. Check sibling QB64Fresh project (debug build)
-  const extensionDir = context.extensionPath;
-  const siblingDebug = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "debug",
-    "qb64fresh"
-  );
-  if (fs.existsSync(siblingDebug)) {
-    return siblingDebug;
-  }
-
-  // 3. Check sibling QB64Fresh project (release build)
-  const siblingRelease = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "release",
-    "qb64fresh"
-  );
-  if (fs.existsSync(siblingRelease)) {
-    return siblingRelease;
-  }
-
-  // 4. Fall back to PATH (just return the name, let the OS find it)
-  return "qb64fresh";
+  return findBinaryPath(context, "qb64fresh", "compilerPath", "qb64fresh compiler");
 }
 
-/**
- * Finds the qb64fresh-fmt formatter binary.
- *
- * Search order:
- * 1. User-configured path in settings
- * 2. Sibling QB64Fresh project debug build
- * 3. Sibling QB64Fresh project release build
- * 4. System PATH
- */
 function findFormatterPath(context: ExtensionContext): string | undefined {
-  // 1. Check user configuration
-  const config = workspace.getConfiguration("qb64fresh");
-  const configuredPath = config.get<string>("formatterPath");
-  if (configuredPath && configuredPath.trim() !== "") {
-    if (fs.existsSync(configuredPath)) {
-      return configuredPath;
-    }
-    window.showWarningMessage(
-      `Configured qb64fresh-fmt path not found: ${configuredPath}`
-    );
-  }
-
-  // 2. Check sibling QB64Fresh project (debug build)
-  const extensionDir = context.extensionPath;
-  const siblingDebug = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "debug",
-    "qb64fresh-fmt"
-  );
-  if (fs.existsSync(siblingDebug)) {
-    return siblingDebug;
-  }
-
-  // 3. Check sibling QB64Fresh project (release build)
-  const siblingRelease = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "release",
-    "qb64fresh-fmt"
-  );
-  if (fs.existsSync(siblingRelease)) {
-    return siblingRelease;
-  }
-
-  // 4. Fall back to PATH (just return the name, let the OS find it)
-  return "qb64fresh-fmt";
+  return findBinaryPath(context, "qb64fresh-fmt", "formatterPath", "qb64fresh-fmt");
 }
 
 /**
@@ -245,7 +317,7 @@ async function formatSource(
 ): Promise<string | undefined> {
   const formatterPath = findFormatterPath(context);
   if (!formatterPath) {
-    window.showErrorMessage(
+    showError(
       "Could not find qb64fresh-fmt. Please build it with `cargo build -p qb64fresh-fmt` in the QB64Fresh directory."
     );
     return undefined;
@@ -260,7 +332,7 @@ async function formatSource(
       const proc = execFile(
         formatterPath,
         args,
-        { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+        { encoding: "utf8", maxBuffer: MAX_BUFFER_SIZE },
         (error: Error | null, stdout: string, stderr: string) => {
           if (error) {
             reject(new Error(stderr || error.message));
@@ -274,7 +346,7 @@ async function formatSource(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    window.showErrorMessage(`Formatting failed: ${message}`);
+    showError("Formatting failed", error);
     return undefined;
   }
 }
@@ -303,6 +375,44 @@ class QB64FreshFormattingProvider implements DocumentFormattingEditProvider {
       document.positionAt(source.length)
     );
     return [TextEdit.replace(fullRange, formatted)];
+  }
+}
+
+/**
+ * Range formatting provider for QB64Fresh BASIC files.
+ * Formats only the selected text (expanded to complete lines).
+ */
+class QB64FreshRangeFormattingProvider implements DocumentRangeFormattingEditProvider {
+  constructor(private context: ExtensionContext) {}
+
+  async provideDocumentRangeFormattingEdits(
+    document: TextDocument,
+    range: Range,
+    _options: FormattingOptions,
+    _token: CancellationToken
+  ): Promise<TextEdit[] | undefined> {
+    // Expand range to complete lines for proper BASIC formatting
+    const startLine = range.start.line;
+    const endLine = range.end.line;
+    const expandedRange = new Range(
+      new Position(startLine, 0),
+      new Position(endLine, document.lineAt(endLine).text.length)
+    );
+
+    const selectedText = document.getText(expandedRange);
+    const formatted = await formatSource(this.context, selectedText);
+
+    if (!formatted || formatted === selectedText) {
+      return undefined;
+    }
+
+    // Remove trailing newline if the original didn't have one
+    let result = formatted;
+    if (!selectedText.endsWith("\n") && result.endsWith("\n")) {
+      result = result.slice(0, -1);
+    }
+
+    return [TextEdit.replace(expandedRange, result)];
   }
 }
 
@@ -423,77 +533,142 @@ class QB64FreshCodeActionProvider implements CodeActionProvider {
 }
 
 /**
- * Finds the qb64fresh-lint linter binary.
- *
- * Search order:
- * 1. User-configured path in settings
- * 2. Sibling QB64Fresh project debug build
- * 3. Sibling QB64Fresh project release build
- * 4. System PATH
+ * Task definition for QB64Fresh build tasks.
  */
-function findLinterPath(context: ExtensionContext): string | undefined {
-  // 1. Check user configuration
-  const config = workspace.getConfiguration("qb64fresh");
-  const configuredPath = config.get<string>("linterPath");
-  if (configuredPath && configuredPath.trim() !== "") {
-    if (fs.existsSync(configuredPath)) {
-      return configuredPath;
+interface QB64FreshTaskDefinition extends TaskDefinition {
+  type: "qb64fresh";
+  task: "build" | "build-run";
+  file?: string;
+}
+
+/**
+ * Task provider for QB64Fresh build tasks.
+ * Provides auto-detected build tasks that appear in the task list.
+ */
+class QB64FreshTaskProvider implements TaskProvider {
+  static readonly taskType = "qb64fresh";
+
+  constructor(private context: ExtensionContext) {}
+
+  async provideTasks(): Promise<Task[]> {
+    const tasks: Task[] = [];
+
+    // Don't provide tasks for untrusted workspaces
+    if (!workspace.isTrusted) {
+      return tasks;
     }
-    window.showWarningMessage(
-      `Configured qb64fresh-lint path not found: ${configuredPath}`
+
+    const workspaceFolders = workspace.workspaceFolders;
+    if (!workspaceFolders) {
+      return tasks;
+    }
+
+    // Find all .bas files in workspace
+    const basFiles = await workspace.findFiles("**/*.bas", "**/node_modules/**");
+
+    for (const file of basFiles) {
+      const relativePath = workspace.asRelativePath(file);
+
+      // Build task
+      tasks.push(this.createBuildTask(file, relativePath, false));
+
+      // Build and Run task
+      tasks.push(this.createBuildTask(file, relativePath, true));
+    }
+
+    return tasks;
+  }
+
+  resolveTask(task: Task): Task | undefined {
+    const definition = task.definition as QB64FreshTaskDefinition;
+
+    if (definition.type === QB64FreshTaskProvider.taskType && definition.file) {
+      const fileUri = Uri.file(definition.file);
+      const relativePath = workspace.asRelativePath(fileUri);
+      const andRun = definition.task === "build-run";
+
+      return this.createBuildTask(fileUri, relativePath, andRun);
+    }
+
+    return undefined;
+  }
+
+  private createBuildTask(fileUri: Uri, relativePath: string, andRun: boolean): Task {
+    const compilerPath = findCompilerPath(this.context);
+    const filePath = fileUri.fsPath;
+    const fileDir = path.dirname(filePath);
+    const baseName = path.basename(filePath, path.extname(filePath));
+    const outputPath = path.join(fileDir, baseName);
+
+    const taskName = andRun
+      ? `Build and Run: ${relativePath}`
+      : `Build: ${relativePath}`;
+
+    const definition: QB64FreshTaskDefinition = {
+      type: QB64FreshTaskProvider.taskType,
+      task: andRun ? "build-run" : "build",
+      file: filePath,
+    };
+
+    // Build the command
+    let command: string;
+    if (compilerPath) {
+      const compiler = compilerPath.includes(" ") ? `"${compilerPath}"` : compilerPath;
+      const quotedFile = filePath.includes(" ") ? `"${filePath}"` : filePath;
+      const quotedOutput = outputPath.includes(" ") ? `"${outputPath}"` : outputPath;
+
+      command = `${compiler} ${quotedFile} -o ${quotedOutput} --emit-c`;
+
+      if (andRun) {
+        const executablePath = process.platform === "win32"
+          ? `"${outputPath}.exe"`
+          : `"${outputPath}"`;
+        command += ` && ${executablePath}`;
+      }
+    } else {
+      command = "echo 'QB64Fresh compiler not found. Run cargo build in the QB64Fresh directory.'";
+    }
+
+    const execution = new ShellExecution(command);
+
+    const task = new Task(
+      definition,
+      TaskScope.Workspace,
+      taskName,
+      "QB64Fresh",
+      execution,
+      "$qb64fresh" // Problem matcher
     );
-  }
 
-  // 2. Check sibling QB64Fresh project (debug build)
-  const extensionDir = context.extensionPath;
-  const siblingDebug = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "debug",
-    "qb64fresh-lint"
-  );
-  if (fs.existsSync(siblingDebug)) {
-    return siblingDebug;
-  }
+    task.group = andRun ? undefined : TaskGroup.Build;
+    task.presentationOptions = {
+      reveal: andRun ? TaskRevealKind.Always : TaskRevealKind.Silent,
+      panel: TaskPanelKind.Shared,
+    };
 
-  // 3. Check sibling QB64Fresh project (release build)
-  const siblingRelease = path.join(
-    extensionDir,
-    "..",
-    "QB64Fresh",
-    "target",
-    "release",
-    "qb64fresh-lint"
-  );
-  if (fs.existsSync(siblingRelease)) {
-    return siblingRelease;
+    return task;
   }
+}
 
-  // 4. Fall back to PATH (just return the name, let the OS find it)
-  return "qb64fresh-lint";
+function findLinterPath(context: ExtensionContext): string | undefined {
+  return findBinaryPath(context, "qb64fresh-lint", "linterPath", "qb64fresh-lint");
 }
 
 /**
  * Check if a binary exists and is executable.
- * For PATH-based binaries, attempts to run with --version.
+ * For PATH-based binaries, searches the PATH environment variable.
  */
-function binaryExists(binaryPath: string): boolean {
+function binaryExistsInPath(binaryPath: string): boolean {
   // If it's an absolute path, just check if it exists
   if (path.isAbsolute(binaryPath)) {
-    return fs.existsSync(binaryPath);
+    return binaryFileExists(binaryPath);
   }
 
   // For PATH-based binaries, check common locations
   const pathDirs = (process.env.PATH || "").split(path.delimiter);
   for (const dir of pathDirs) {
     const fullPath = path.join(dir, binaryPath);
-    if (fs.existsSync(fullPath)) {
-      return true;
-    }
-    // On Windows, check with .exe extension
-    if (process.platform === "win32" && fs.existsSync(fullPath + ".exe")) {
+    if (binaryFileExists(fullPath)) {
       return true;
     }
   }
@@ -511,40 +686,37 @@ function validateToolPaths(context: ExtensionContext): void {
 
   // Check LSP (required for IDE features)
   const lspPath = findServerPath(context);
-  if (!lspPath || !binaryExists(lspPath)) {
+  if (!lspPath || !binaryExistsInPath(lspPath)) {
     missingRequired.push("qb64fresh-lsp (language server)");
   }
 
   // Check compiler (required for build)
   const compilerPath = findCompilerPath(context);
-  if (!compilerPath || !binaryExists(compilerPath)) {
+  if (!compilerPath || !binaryExistsInPath(compilerPath)) {
     missingRequired.push("qb64fresh (compiler)");
   }
 
   // Check formatter (optional)
   const formatterPath = findFormatterPath(context);
-  if (!formatterPath || !binaryExists(formatterPath)) {
+  if (!formatterPath || !binaryExistsInPath(formatterPath)) {
     missingOptional.push("qb64fresh-fmt (formatter)");
   }
 
   // Check linter (optional)
   const linterPath = findLinterPath(context);
-  if (!linterPath || !binaryExists(linterPath)) {
+  if (!linterPath || !binaryExistsInPath(linterPath)) {
     missingOptional.push("qb64fresh-lint (linter)");
   }
 
   // Show warnings
   if (missingRequired.length > 0) {
-    window.showWarningMessage(
+    showWarning(
       `QB64Fresh: Missing required tools: ${missingRequired.join(", ")}. ` +
         `Build with \`cargo build\` in the QB64Fresh directory.`
     );
   } else if (missingOptional.length > 0) {
     // Only show optional warning if all required tools are present
-    window.showInformationMessage(
-      `QB64Fresh: Optional tools not found: ${missingOptional.join(", ")}. ` +
-        `Build with \`cargo build -p <tool-name>\` to enable.`
-    );
+    log(`Optional tools not found: ${missingOptional.join(", ")}`);
   }
 }
 
@@ -634,10 +806,9 @@ async function lintDocument(
     return undefined;
   }
 
-  // Save document if dirty to lint the actual file
-  if (document.isDirty) {
-    await document.save();
-  }
+  // Note: We lint the saved file on disk. If the document has unsaved changes,
+  // those won't be included in the lint results. This avoids the unexpected
+  // side effect of auto-saving the user's document.
 
   try {
     const args = getLinterArgs(document.uri.fsPath);
@@ -646,7 +817,7 @@ async function lintDocument(
       execFile(
         linterPath,
         args,
-        { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+        { encoding: "utf8", maxBuffer: MAX_BUFFER_SIZE },
         (error: Error | null, stdout: string, stderr: string) => {
           // Linter returns non-zero exit code when issues found, but still outputs JSON
           if (stdout) {
@@ -666,10 +837,10 @@ async function lintDocument(
       return [];
     }
 
-    const lintDiagnostics: LintDiagnosticJson[] = JSON.parse(jsonMatch[0]);
+    const parsedDiagnostics: LintDiagnosticJson[] = JSON.parse(jsonMatch[0]);
 
     // Convert to VSCode diagnostics
-    return lintDiagnostics.map((ld) => {
+    return parsedDiagnostics.map((ld) => {
       const startPos = offsetToPosition(document, ld.start);
       const endPos = offsetToPosition(document, ld.end);
       const range = new Range(startPos, endPos);
@@ -685,8 +856,8 @@ async function lintDocument(
       return diagnostic;
     });
   } catch (error) {
-    // Silently fail - linter issues shouldn't block the user
-    console.error("Linting failed:", error);
+    // Log but don't show to user - linter issues shouldn't block the user
+    logError("Linting failed", error);
     return undefined;
   }
 }
@@ -776,9 +947,14 @@ async function buildFileWithDiagnostics(
   context: ExtensionContext,
   fileUri?: Uri
 ): Promise<string | undefined> {
+  // Check workspace trust before building
+  if (!requireTrustedWorkspace("build")) {
+    return undefined;
+  }
+
   const uri = fileUri ?? window.activeTextEditor?.document.uri;
   if (!uri) {
-    window.showErrorMessage("No BASIC file is open");
+    showError("No BASIC file is open");
     return undefined;
   }
 
@@ -795,7 +971,7 @@ async function buildFileWithDiagnostics(
 
   const compilerPath = findCompilerPath(context);
   if (!compilerPath) {
-    window.showErrorMessage(
+    showError(
       "Could not find qb64fresh compiler. Please build it with `cargo build` in the QB64Fresh directory."
     );
     return undefined;
@@ -816,7 +992,7 @@ async function buildFileWithDiagnostics(
             execFile(
               compilerPath,
               [filePath, "-o", outputPath, "--emit-c"],
-              { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+              { encoding: "utf8", maxBuffer: MAX_BUFFER_SIZE },
               (error, stdout, stderr) => {
                 // Always resolve - we'll check the output for errors
                 resolve({ stdout: stdout || "", stderr: stderr || "" });
@@ -835,18 +1011,18 @@ async function buildFileWithDiagnostics(
           const diagnostics = parseCompilerErrors(output, document);
           buildDiagnostics.set(uri, diagnostics);
 
-          window.showErrorMessage(
+          showError(
             `Build failed with ${diagnostics.length} error${diagnostics.length === 1 ? "" : "s"}`
           );
           return undefined;
         }
 
         // Build succeeded
+        log("Build succeeded");
         window.showInformationMessage("Build succeeded");
         return outputPath;
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        window.showErrorMessage(`Build failed: ${message}`);
+        showError("Build failed", error);
         return undefined;
       }
     }
@@ -883,13 +1059,44 @@ function runExecutable(executablePath: string): void {
 }
 
 export function activate(context: ExtensionContext) {
+  // Create output channel for logging
+  outputChannel = window.createOutputChannel("QB64Fresh");
+  context.subscriptions.push(outputChannel);
+
+  log("QB64Fresh extension activating...");
+
+  // Create status bar item
+  statusBarItem = window.createStatusBarItem(StatusBarAlignment.Right, 100);
+  statusBarItem.command = "qb64fresh.showToolStatus";
+  context.subscriptions.push(statusBarItem);
+
+  // Register command to show tool status details
+  const showToolStatusCommand = commands.registerCommand(
+    "qb64fresh.showToolStatus",
+    () => {
+      outputChannel.show();
+    }
+  );
+  context.subscriptions.push(showToolStatusCommand);
+
+  // Update status bar (also validates tool paths)
+  updateStatusBar(context);
+
+  // Listen for workspace trust changes
+  context.subscriptions.push(
+    workspace.onDidGrantWorkspaceTrust(() => {
+      log("Workspace trust granted");
+      updateStatusBar(context);
+    })
+  );
+
   // Validate tool paths and show warnings for missing tools
   validateToolPaths(context);
 
   const serverPath = findServerPath(context);
 
   if (!serverPath) {
-    window.showErrorMessage(
+    showError(
       "Could not find qb64fresh-lsp. Please build it with `cargo build` in the QB64Fresh directory."
     );
     return;
@@ -937,6 +1144,21 @@ export function activate(context: ExtensionContext) {
     )
   );
 
+  // Register range formatting provider (for formatting selections)
+  const rangeFormattingProvider = new QB64FreshRangeFormattingProvider(context);
+  context.subscriptions.push(
+    languages.registerDocumentRangeFormattingEditProvider(
+      { scheme: "file", language: "qb64fresh" },
+      rangeFormattingProvider
+    )
+  );
+
+  // Register task provider for build tasks
+  const taskProvider = new QB64FreshTaskProvider(context);
+  context.subscriptions.push(
+    tasks.registerTaskProvider(QB64FreshTaskProvider.taskType, taskProvider)
+  );
+
   // Register code action provider for lint quick fixes
   const codeActionProvider = new QB64FreshCodeActionProvider();
   context.subscriptions.push(
@@ -966,7 +1188,7 @@ export function activate(context: ExtensionContext) {
     async () => {
       const editor = window.activeTextEditor;
       if (!editor || editor.document.languageId !== "qb64fresh") {
-        window.showErrorMessage("No QB64Fresh BASIC file is active");
+        showError("No QB64Fresh BASIC file is active");
         return;
       }
 
@@ -1002,7 +1224,7 @@ export function activate(context: ExtensionContext) {
     async () => {
       const editor = window.activeTextEditor;
       if (!editor || editor.document.languageId !== "qb64fresh") {
-        window.showErrorMessage("No QB64Fresh BASIC file is active");
+        showError("No QB64Fresh BASIC file is active");
         return;
       }
 
@@ -1105,12 +1327,17 @@ export function activate(context: ExtensionContext) {
       }
 
       // Debounce: wait 500ms after last keystroke before linting
+      const documentToLint = event.document;
       lintOnTypeTimer = setTimeout(async () => {
-        const diagnostics = await lintDocument(context, event.document);
-        if (diagnostics) {
-          lintDiagnostics.set(event.document.uri, diagnostics);
+        // Check if document is still open before linting
+        if (documentToLint.isClosed) {
+          return;
         }
-      }, 500);
+        const diagnostics = await lintDocument(context, documentToLint);
+        if (diagnostics) {
+          lintDiagnostics.set(documentToLint.uri, diagnostics);
+        }
+      }, LINT_DEBOUNCE_MS);
     }
   });
   context.subscriptions.push(onChangeDisposable);
@@ -1128,15 +1355,29 @@ export function activate(context: ExtensionContext) {
   const runCommand = commands.registerCommand(
     "qb64fresh.run",
     async (fileUri?: Uri) => {
+      // Check workspace trust before running executables
+      if (!requireTrustedWorkspace("run executables")) {
+        return;
+      }
+
       const uri = fileUri ?? window.activeTextEditor?.document.uri;
       if (!uri) {
-        window.showErrorMessage("No BASIC file is open");
+        showError("No BASIC file is open");
         return;
       }
       const filePath = uri.fsPath;
       const fileDir = path.dirname(filePath);
       const baseName = path.basename(filePath, path.extname(filePath));
       const outputPath = path.join(fileDir, baseName);
+
+      // Check if executable exists before running
+      const executablePath =
+        process.platform === "win32" ? outputPath + ".exe" : outputPath;
+      if (!fs.existsSync(executablePath)) {
+        showError(`Executable not found: ${executablePath}. Run "Build" first.`);
+        return;
+      }
+
       runExecutable(outputPath);
     }
   );
@@ -1155,7 +1396,7 @@ export function activate(context: ExtensionContext) {
   );
   context.subscriptions.push(buildAndRunCommand);
 
-  console.log("QB64Fresh extension activated");
+  log("QB64Fresh extension activated");
 }
 
 export function deactivate(): Thenable<void> | undefined {

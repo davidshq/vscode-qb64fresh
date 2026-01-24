@@ -474,7 +474,7 @@
   },
   "PAINT Fill": {
     "prefix": ["paint", "PAINT"],
-    "body": "PAINT (${1:x}, ${2:y}), ${2:_RGB32(255, 0, 0)}, ${3:_RGB32(255, 255, 255)}",
+    "body": "PAINT (${1:x}, ${2:y}), ${3:_RGB32(255, 0, 0)}, ${4:_RGB32(255, 255, 255)}",
     "description": "Flood fill an area"
   },
   "PSET Pixel": {
@@ -601,5 +601,63 @@
       "END FUNCTION"
     ],
     "description": "Linear interpolation function"
+  },
+  "LOCATE Cursor": {
+    "prefix": ["locate", "LOCATE"],
+    "body": "LOCATE ${1:row}, ${2:column}",
+    "description": "Position the text cursor at row, column"
+  },
+  "LOCATE with Cursor Visibility": {
+    "prefix": ["locatecursor", "LOCATECURSOR"],
+    "body": "LOCATE ${1:row}, ${2:column}, ${3|1,0|}",
+    "description": "Position cursor and set visibility (1=visible, 0=hidden)"
+  },
+  "WINDOW Coordinates": {
+    "prefix": ["window", "WINDOW"],
+    "body": "WINDOW (${1:x1}, ${2:y1})-(${3:x2}, ${4:y2})",
+    "description": "Define custom world coordinates for graphics"
+  },
+  "WINDOW SCREEN": {
+    "prefix": ["windowscreen", "WINDOWSCREEN"],
+    "body": "WINDOW SCREEN (${1:x1}, ${2:y1})-(${3:x2}, ${4:y2})",
+    "description": "Define world coordinates with Y increasing downward"
+  },
+  "GET Binary Read": {
+    "prefix": ["getfile", "GETFILE", "getbinary"],
+    "body": "GET #${1:fileNum}, ${2:position}, ${3:variable}",
+    "description": "Read data from binary/random file at position"
+  },
+  "GET Binary Read (Current Position)": {
+    "prefix": ["getcurrent", "GETCURRENT"],
+    "body": "GET #${1:fileNum}, , ${2:variable}",
+    "description": "Read data from binary/random file at current position"
+  },
+  "PUT Binary Write": {
+    "prefix": ["putfile", "PUTFILE", "putbinary"],
+    "body": "PUT #${1:fileNum}, ${2:position}, ${3:variable}",
+    "description": "Write data to binary/random file at position"
+  },
+  "PUT Binary Write (Current Position)": {
+    "prefix": ["putcurrent", "PUTCURRENT"],
+    "body": "PUT #${1:fileNum}, , ${2:variable}",
+    "description": "Write data to binary/random file at current position"
+  },
+  "Binary File Read/Write Example": {
+    "prefix": ["binaryio", "BINARYIO"],
+    "body": [
+      "DIM ${1:fileNum} AS INTEGER",
+      "DIM ${2:data} AS ${3|INTEGER,LONG,SINGLE,DOUBLE,STRING * 100|}",
+      "${1:fileNum} = FREEFILE",
+      "OPEN \"${4:filename.dat}\" FOR BINARY AS #${1:fileNum}",
+      "",
+      "' Read at position 1",
+      "GET #${1:fileNum}, 1, ${2:data}",
+      "",
+      "' Write at current position",
+      "PUT #${1:fileNum}, , ${2:data}",
+      "",
+      "CLOSE #${1:fileNum}"
+    ],
+    "description": "Complete binary file read/write example"
   }
 }

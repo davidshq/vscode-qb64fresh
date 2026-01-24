@@ -3,6 +3,8 @@
   "name": "QB64Fresh BASIC",
   "scopeName": "source.qb64fresh",
   "patterns": [
+    { "include": "#preprocessor" },
+    { "include": "#line-numbers" },
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#numbers" },
@@ -12,6 +14,29 @@
     { "include": "#variables" }
   ],
   "repository": {
+    "preprocessor": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.include.qb64fresh",
+          "match": "(?i)'\\s*\\$INCLUDE\\s*:\\s*'[^']*'",
+          "captures": {
+            "0": { "name": "keyword.control.directive.include.qb64fresh" }
+          }
+        },
+        {
+          "name": "keyword.control.directive.qb64fresh",
+          "match": "(?i)\\$(?:IF|ELSE|ELSEIF|END\\s+IF|LET)\\b"
+        }
+      ]
+    },
+    "line-numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.line-number.qb64fresh",
+          "match": "^\\s*\\d+(?=\\s)"
+        }
+      ]
+    },
     "comments": {
       "patterns": [
         {
@@ -20,7 +45,7 @@
         },
         {
           "name": "comment.line.rem.qb64fresh",
-          "match": "(?i)^\\s*REM\\b.*$"
+          "match": "(?i)(?:^|:)\\s*REM\\b.*$"
         }
       ]
     },
@@ -31,7 +56,7 @@
       "patterns": [
         {
           "name": "constant.character.escape.qb64fresh",
-          "match": "\\\\\""
+          "match": "\"\""
         }
       ]
     },
@@ -71,7 +96,7 @@
         },
         {
           "name": "keyword.declaration.qb64fresh",
-          "match": "(?i)\\b(DIM|REDIM|STATIC|SHARED|COMMON|CONST|TYPE|END\\s+TYPE|AS|DECLARE)\\b"
+          "match": "(?i)\\b(DIM|REDIM|_PRESERVE|STATIC|SHARED|COMMON|CONST|TYPE|END\\s+TYPE|AS|DECLARE)\\b"
         },
         {
           "name": "keyword.function.qb64fresh",
@@ -111,7 +136,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.qb64fresh",
-          "match": "(?i)\\b(ABS|ASC|ATN|CDBL|CHR\\$|CINT|CLNG|COS|CSNG|CSRLIN|CVD|CVI|CVL|CVS|DATE\\$|EOF|EXP|FIX|FRE|HEX\\$|INKEY\\$|INP|INPUT\\$|INSTR|INT|LBOUND|LCASE\\$|LEFT\\$|LEN|LOC|LOF|LOG|LPOS|LTRIM\\$|MID\\$|MKD\\$|MKI\\$|MKL\\$|MKS\\$|OCT\\$|PEEK|PEN|PLAY|PMAP|POINT|POS|RIGHT\\$|RND|RTRIM\\$|SCREEN|SEEK|SGN|SIN|SPACE\\$|SPC|SQR|STICK|STR\\$|STRING\\$|TAB|TAN|TIME\\$|TIMER|UBOUND|UCASE\\$|VAL|VARPTR|VARPTR\\$|VARSEG)\\b"
+          "match": "(?i)\\b(ABS|ASC|ATN|CDBL|CHR\\$|CINT|CLNG|COS|CSNG|CSRLIN|CVD|CVI|CVL|CVS|DATE\\$|EOF|EXP|FIX|FRE|FREEFILE|HEX\\$|INKEY\\$|INP|INPUT\\$|INSTR|INT|LBOUND|LCASE\\$|LEFT\\$|LEN|LOC|LOF|LOG|LPOS|LTRIM\\$|MID\\$|MKD\\$|MKI\\$|MKL\\$|MKS\\$|OCT\\$|PEEK|PEN|PLAY|PMAP|POINT|POS|RIGHT\\$|RND|RTRIM\\$|SCREEN|SEEK|SGN|SIN|SPACE\\$|SPC|SQR|STICK|STR\\$|STRING\\$|TAB|TAN|TIME\\$|TIMER|UBOUND|UCASE\\$|VAL|VARPTR|VARPTR\\$|VARSEG)\\b"
         },
         {
           "name": "support.function.qb64.qb64fresh",

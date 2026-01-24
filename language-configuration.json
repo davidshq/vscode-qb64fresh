@@ -15,8 +15,8 @@
   ],
   "folding": {
     "markers": {
-      "start": "^\\s*(SUB|FUNCTION|IF|FOR|WHILE|DO|SELECT)\\b",
-      "end": "^\\s*(END\\s+(SUB|FUNCTION|IF|SELECT)|NEXT|WEND|LOOP)\\b"
+      "start": "(?i)^\\s*(SUB|FUNCTION|TYPE|IF|FOR|WHILE|DO|SELECT)\\b",
+      "end": "(?i)^\\s*(END\\s+(SUB|FUNCTION|TYPE|IF|SELECT)|NEXT|WEND|LOOP)\\b"
     }
   },
   "wordPattern": "(-?\\d*\\.\\d\\w*)|([^\\`\\~\\!\\@\\#\\%\\^\\&\\*\\(\\)\\-\\=\\+\\[\\{\\]\\}\\\\\\|\\;\\:\\'\\\"\\,\\.\\<\\>\\/\\?\\s]+)",

@@ -19,7 +19,11 @@
     "Linters"
   ],
   "capabilities": {
-    "documentFormattingProvider": true
+    "documentFormattingProvider": true,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Build, Run, and Task features are disabled in untrusted workspaces. LSP, formatting, and linting still work."
+    }
   },
   "activationEvents": [
     "onLanguage:qb64fresh"
@@ -89,6 +93,18 @@
         "title": "Lint All Files",
         "category": "QB64Fresh",
         "icon": "$(checklist)"
+      },
+      {
+        "command": "qb64fresh.showRuleInfo",
+        "title": "Show Lint Rule Info",
+        "category": "QB64Fresh",
+        "icon": "$(info)"
+      },
+      {
+        "command": "qb64fresh.showToolStatus",
+        "title": "Show Tool Status",
+        "category": "QB64Fresh",
+        "icon": "$(info)"
       }
     ],
     "menus": {
@@ -134,6 +150,35 @@
       {
         "language": "qb64fresh",
         "path": "./snippets/qb64fresh.json"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "qb64fresh",
+        "required": ["task"],
+        "properties": {
+          "task": {
+            "type": "string",
+            "enum": ["build", "build-run"],
+            "description": "The task to run"
+          },
+          "file": {
+            "type": "string",
+            "description": "The BASIC file to build"
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "qb64fresh",
+        "owner": "qb64fresh",
+        "fileLocation": ["relative", "${workspaceFolder}"],
+        "pattern": {
+          "regexp": "^\\s*line\\s+(\\d+):\\s*(.*)$",
+          "line": 1,
+          "message": 2
+        }
       }
     ],
     "configuration": {

@@ -22,9 +22,11 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 - **Build** (`Ctrl+Shift+B`) - Compile the current BASIC file
 - **Run** - Execute the compiled program
 - **Build and Run** (`F5`) - Compile and execute in one action
+- **Task Integration** - Build tasks appear in `Terminal > Run Task...`
 
 ### Code Formatting
 - **Format Document** (`Shift+Alt+F`) - Format the current file using qb64fresh-fmt
+- **Format Selection** (`Ctrl+K Ctrl+F`) - Format only the selected code
 - Configurable keyword case, indentation, and style presets
 - Supports format on save (when enabled)
 
@@ -35,12 +37,13 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 - Automatic linting on save (enabled by default)
 - Optional lint-as-you-type with 500ms debounce
 - Configurable presets: `default`, `permissive`, `strict`, `pedantic`
-- Detects unused variables, GOTO usage, deep nesting, and more
 
 ### Developer Experience
+- **Status Bar** - Shows tool availability (LSP, Build, Fmt, Lint)
 - **Startup Validation** - Warns about missing required/optional tools on activation
 - **Build Error Integration** - Compiler errors appear in the Problems panel with line numbers
 - **Stale Diagnostic Clearing** - Build errors auto-clear when you edit the file
+- **Workspace Trust** - Build/Run disabled in untrusted workspaces for security
 
 ## Requirements
 
@@ -50,22 +53,41 @@ This extension requires the following QB64Fresh binaries:
 - `qb64fresh-fmt` - Formatter (optional, for Format Document)
 - `qb64fresh-lint` - Linter (optional, for code analysis)
 
+### Installation from Marketplace
+
+Install the extension from the VSCode Marketplace, then configure the tool paths in settings.
+
 ### Building from Source
 
 1. Clone the QB64Fresh repository:
    ```bash
    git clone https://github.com/davidshq/qb64fresh
-   cd QB64Fresh
+   cd qb64fresh
    cargo build --release
    cargo build --release -p qb64fresh-fmt
    cargo build --release -p qb64fresh-lint
    ```
 
-2. The extension will automatically detect built binaries in `../QB64Fresh/target/release/`
+2. Configure the paths in VSCode settings, or add the binaries to your system PATH.
+
+### Auto-Detection
+
+The extension searches for binaries in this order:
+1. User-configured paths in settings
+2. System PATH
+3. (For development) Sibling `QB64Fresh/target/` directory
 
 ### Manual Configuration
 
-Set `qb64fresh.serverPath` in your VSCode settings to point to the language server binary.
+Set paths explicitly in your VSCode settings:
+```json
+{
+  "qb64fresh.serverPath": "/path/to/qb64fresh-lsp",
+  "qb64fresh.compilerPath": "/path/to/qb64fresh",
+  "qb64fresh.formatterPath": "/path/to/qb64fresh-fmt",
+  "qb64fresh.linterPath": "/path/to/qb64fresh-lint"
+}
+```
 
 ## Extension Settings
 
@@ -86,6 +108,40 @@ Set `qb64fresh.serverPath` in your VSCode settings to point to the language serv
 | `qb64fresh.linter.enableRules` | Additional rules to enable | `[]` |
 | `qb64fresh.linter.disableRules` | Rules to disable | `[]` |
 | `qb64fresh.trace.server` | Traces communication between VSCode and the language server | `off` |
+
+## Lint Rules
+
+The linter supports multiple presets with different rule sets:
+
+| Preset | Description |
+|--------|-------------|
+| `default` | Correctness rules only - catches real bugs |
+| `permissive` | Relaxed rules for legacy code |
+| `strict` | Default + style rules |
+| `pedantic` | All rules enabled |
+
+### Available Rules
+
+| Rule | Severity | Description |
+|------|----------|-------------|
+| `unused_variable` | Warning | Variable declared but never used |
+| `implicit_variable` | Warning | Variable used without declaration (when OPTION _EXPLICIT expected) |
+| `goto_usage` | Info | GOTO statement detected (consider structured control flow) |
+| `gosub_usage` | Info | GOSUB statement detected (consider using SUB/FUNCTION) |
+| `deep_nesting` | Warning | Code nested more than 4 levels deep |
+| `long_line` | Info | Line exceeds 120 characters |
+| `missing_end` | Error | Block statement missing END |
+
+### Configuring Rules
+
+Enable or disable specific rules in settings:
+```json
+{
+  "qb64fresh.linter.preset": "strict",
+  "qb64fresh.linter.enableRules": ["long_line"],
+  "qb64fresh.linter.disableRules": ["goto_usage"]
+}
+```
 
 ## Development
 
@@ -145,12 +201,37 @@ This creates a `.vsix` file that can be installed in VSCode.
 
 ## Related Projects
 
-- [QB64Fresh Compiler](../QB64Fresh/) - The modern QB64 compiler
+- [QB64Fresh Compiler](https://github.com/davidshq/qb64fresh) - The modern QB64 compiler
 - [QB64 Phoenix Edition](https://qb64phoenix.com/) - The original QB64 project
+
+## Contributing
+
+Contributions are welcome! Please:
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+### Development Setup
+
+```bash
+git clone https://github.com/davidshq/vscode-qb64fresh
+cd vscode-qb64fresh
+npm install
+npm run compile
+```
+
+Press `F5` in VSCode to launch the Extension Development Host for testing.
 
 ## License
 
 MIT
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 ---
 

@@ -148,11 +148,7 @@
       "patterns": [
         {
           "name": "variable.other.suffix.qb64fresh",
-          "match": "\\b[A-Za-z_][A-Za-z0-9_]*[%&!#$]\\b"
-        },
-        {
-          "name": "variable.other.qb64fresh",
-          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*[%&!#$]"
         }
       ]
     }

@@ -271,9 +271,54 @@
           ],
           "default": "off",
           "description": "Traces the communication between VS Code and the language server."
+        },
+        "qb64fresh.debuggerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the qb64fresh-debug debugger binary. Leave empty for auto-detection."
         }
       }
-    }
+    },
+    "debuggers": [
+      {
+        "type": "qb64fresh",
+        "label": "QB64Fresh",
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the BASIC source file to debug",
+                "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command line arguments to pass to the program"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the debugged program",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Break immediately when the program starts",
+                "default": false
+              },
+              "breakOnError": {
+                "type": "boolean",
+                "description": "Break on runtime errors",
+                "default": true
+              }
+            }
+          }
+        }
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

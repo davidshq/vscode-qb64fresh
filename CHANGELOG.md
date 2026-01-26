@@ -60,8 +60,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Debugger integration**: Full DAP (Debug Adapter Protocol) support via qb64fresh-debug
+  - Set breakpoints, step through code, inspect variables
+  - Launch configurations with support for program arguments, working directory, and break options
+  - Auto-detection of debugger binary path
+  - Debug configuration provider for easy setup
+
 ### Planned
-- Debugger integration
 - Refactoring support (rename symbol)
 - More quick fixes for lint rules
 - Workspace-wide build support

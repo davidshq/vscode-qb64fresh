@@ -26,7 +26,7 @@ let statusBarItem: StatusBarItem;
 
 ---
 
-### Missing Snippets
+### Missing Snippets (Optional)
 
 | Snippet | Description |
 |---------|-------------|
@@ -35,24 +35,10 @@ let statusBarItem: StatusBarItem;
 
 ---
 
-### Architectural Recommendations
+### Optional Enhancements
 
-#### 1. ~~Create a Utility Module~~ ✅ DONE
-Created `src/config.ts` module with:
-- Binary finding functions (`findServerPath`, `findCompilerPath`, `findFormatterPath`, `findLinterPath`)
-- Path validation (`validateToolPaths`, `getToolStatus`)
-- Configuration reading (`getFormatterArgs`, `getLinterArgs`)
-- Platform utilities (`getBinaryName`, `binaryFileExists`, `binaryExistsInPath`)
-- Logger interface for dependency injection
-
-#### 2. Consider TypeScript Strict Mode Enhancements
+#### Consider TypeScript Strict Mode Enhancements
 While `strict: true` is in tsconfig, consider enabling additional checks like `noUncheckedIndexedAccess`.
-
----
-
-## 📊 SYNTAX GRAMMAR NOTE
-
-The TextMate grammar has a **priority dependency**. The `variables` pattern matches `[A-Za-z_][A-Za-z0-9_]*` which would match keywords. This works because TextMate processes patterns in order, with `keywords` appearing before `variables` in the patterns array. Reordering would break highlighting.
 
 ---
 
@@ -62,9 +48,9 @@ The TextMate grammar has a **priority dependency**. The `variables` pattern matc
 |----------|-------|-------|-----------|
 | Bugs/Errors | 10 | 10 ✅ | 0 |
 | Bad Practices | 6 | 5 ✅ | 1 (deferred) |
-| Missing Functionality | 17 | 15 ✅ | 2 snippets |
+| Missing Functionality | 17 | 15 ✅ | 2 snippets (optional) |
 | Documentation Issues | 4 | 4 ✅ | 0 |
-| Architectural | 4 | 3 ✅ | 1 (optional) |
+| Architectural | 4 | 4 ✅ | 0 |
 
 **All critical issues resolved.** Remaining items are optional enhancements.
 

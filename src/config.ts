@@ -28,6 +28,7 @@ export const BINARIES = {
   COMPILER: "qb64fresh",
   FORMATTER: "qb64fresh-fmt",
   LINTER: "qb64fresh-lint",
+  DEBUGGER: "qb64fresh-debug",
 } as const;
 
 // ============================================================================
@@ -225,6 +226,19 @@ export function findLinterPath(context: ExtensionContext, logger?: Logger): stri
   });
 }
 
+/**
+ * Finds the qb64fresh-debug debugger binary.
+ */
+export function findDebuggerPath(context: ExtensionContext, logger?: Logger): string | undefined {
+  return findBinaryPath({
+    context,
+    binaryName: BINARIES.DEBUGGER,
+    configKey: "debuggerPath",
+    displayName: "qb64fresh-debug",
+    logger,
+  });
+}
+
 // ============================================================================
 // Tool Argument Building
 // ============================================================================
@@ -332,6 +346,12 @@ export function validateToolPaths(context: ExtensionContext): ToolValidationResu
     missingOptional.push("qb64fresh-lint (linter)");
   }
 
+  // Check debugger (optional)
+  const debuggerPath = findDebuggerPath(context);
+  if (!debuggerPath || !binaryExistsInPath(debuggerPath)) {
+    missingOptional.push("qb64fresh-debug (debugger)");
+  }
+
   return {
     missingRequired,
     missingOptional,
@@ -347,16 +367,19 @@ export function getToolStatus(context: ExtensionContext): {
   compiler: boolean;
   formatter: boolean;
   linter: boolean;
+  debugger: boolean;
 } {
   const lspPath = findServerPath(context);
   const compilerPath = findCompilerPath(context);
   const formatterPath = findFormatterPath(context);
   const linterPath = findLinterPath(context);
+  const debuggerPath = findDebuggerPath(context);
 
   return {
     lsp: !!lspPath && binaryExistsInPath(lspPath),
     compiler: !!compilerPath && binaryExistsInPath(compilerPath),
     formatter: !!formatterPath && binaryExistsInPath(formatterPath),
     linter: !!linterPath && binaryExistsInPath(linterPath),
+    debugger: !!debuggerPath && binaryExistsInPath(debuggerPath),
   };
 }

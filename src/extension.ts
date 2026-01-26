@@ -24,6 +24,7 @@ import {
   findCompilerPath,
   findFormatterPath,
   findLinterPath,
+  findDebuggerPath,
   getFormatterArgs,
   getLinterArgs,
   validateToolPaths,
@@ -65,6 +66,15 @@ import {
   TaskRevealKind,
   ShellExecution,
   tasks,
+  debug,
+  DebugSession,
+  DebugAdapterDescriptorFactory,
+  DebugAdapterDescriptor,
+  DebugAdapterExecutable,
+  DebugConfiguration,
+  DebugConfigurationProvider,
+  ProviderResult,
+  WorkspaceFolder,
 } from "vscode";
 import {
   LanguageClient,
@@ -142,12 +152,7 @@ function requireTrustedWorkspace(operation: string): boolean {
 /**
  * Tool availability status for the status bar.
  */
-interface ToolStatus {
-  lsp: boolean;
-  compiler: boolean;
-  formatter: boolean;
-  linter: boolean;
-}
+// ToolStatus is now imported from config.ts via getToolStatus()
 
 /**
  * Check which tools are available and update the status bar.
@@ -165,25 +170,7 @@ function updateStatusBar(context: ExtensionContext): void {
   // Restore default command
   statusBarItem.command = "qb64fresh.showToolStatus";
 
-  const status: ToolStatus = {
-    lsp: false,
-    compiler: false,
-    formatter: false,
-    linter: false,
-  };
-
-  // Check each tool
-  const lspPath = findServerPath(context);
-  status.lsp = lspPath ? binaryExistsInPath(lspPath) : false;
-
-  const compilerPath = findCompilerPath(context);
-  status.compiler = compilerPath ? binaryExistsInPath(compilerPath) : false;
-
-  const formatterPath = findFormatterPath(context);
-  status.formatter = formatterPath ? binaryExistsInPath(formatterPath) : false;
-
-  const linterPath = findLinterPath(context);
-  status.linter = linterPath ? binaryExistsInPath(linterPath) : false;
+  const status = getToolStatus(context);
 
   // Build status text
   const tools: string[] = [];
@@ -191,18 +178,20 @@ function updateStatusBar(context: ExtensionContext): void {
   if (status.compiler) tools.push("Build");
   if (status.formatter) tools.push("Fmt");
   if (status.linter) tools.push("Lint");
+  if (status.debugger) tools.push("Debug");
+
+  const allTools = ["LSP", "Build", "Fmt", "Lint", "Debug"];
+  const missingTools = allTools.filter((t) => !tools.includes(t));
 
   if (tools.length === 0) {
     statusBarItem.text = "$(warning) QB64Fresh: No tools";
     statusBarItem.tooltip = "No QB64Fresh tools found. Run `cargo build` in the QB64Fresh directory.";
-  } else if (tools.length < 4) {
+  } else if (missingTools.length > 0) {
     statusBarItem.text = `$(check) QB64Fresh: ${tools.join(", ")}`;
-    statusBarItem.tooltip = `Available: ${tools.join(", ")}\nMissing: ${
-      ["LSP", "Build", "Fmt", "Lint"].filter((t) => !tools.includes(t)).join(", ") || "none"
-    }`;
+    statusBarItem.tooltip = `Available: ${tools.join(", ")}\nMissing: ${missingTools.join(", ") || "none"}`;
   } else {
     statusBarItem.text = "$(check) QB64Fresh";
-    statusBarItem.tooltip = "All tools available: LSP, Compiler, Formatter, Linter";
+    statusBarItem.tooltip = "All tools available: LSP, Compiler, Formatter, Linter, Debugger";
   }
 
   statusBarItem.show();
@@ -868,6 +857,95 @@ function runExecutable(executablePath: string): void {
   }
 }
 
+/**
+ * Debug adapter factory that launches qb64fresh-debug in DAP mode.
+ */
+class QB64FreshDebugAdapterFactory implements DebugAdapterDescriptorFactory {
+  constructor(private context: ExtensionContext) {}
+
+  createDebugAdapterDescriptor(
+    _session: DebugSession
+  ): ProviderResult<DebugAdapterDescriptor> {
+    const debuggerPath = findDebuggerPath(this.context, {
+      log: (msg) => log(`[Debug] ${msg}`),
+      warn: (msg) => log(`[Debug] ${msg}`),
+    });
+
+    if (!debuggerPath) {
+      const errorMsg =
+        "Could not find qb64fresh-debug. Please build it with `cargo build` in the QB64Fresh directory.";
+      showError(errorMsg);
+      throw new Error(errorMsg);
+    }
+
+    log(`Starting debug adapter: ${debuggerPath}`);
+
+    // Launch the debugger in DAP mode (stdio)
+    return new DebugAdapterExecutable(debuggerPath, ["--dap"]);
+  }
+}
+
+/**
+ * Debug configuration provider that helps set up launch configurations.
+ */
+class QB64FreshDebugConfigurationProvider implements DebugConfigurationProvider {
+  resolveDebugConfiguration(
+    folder: WorkspaceFolder | undefined,
+    config: DebugConfiguration,
+    _token?: CancellationToken
+  ): ProviderResult<DebugConfiguration> {
+    // If no configuration is provided, create a default one
+    if (!config.type && !config.request && !config.name) {
+      const editor = window.activeTextEditor;
+      if (editor && editor.document.languageId === "qb64fresh") {
+        config.type = "qb64fresh";
+        config.name = "Debug QB64Fresh";
+        config.request = "launch";
+        config.program = "${file}";
+        config.stopOnEntry = false;
+        config.breakOnError = true;
+      }
+    }
+
+    // Ensure required fields are set
+    if (!config.program) {
+      return window
+        .showInformationMessage("Please select a BASIC file to debug")
+        .then(() => undefined);
+    }
+
+    // Resolve ${file} and ${workspaceFolder} variables
+    // Note: VSCode typically resolves these automatically, but we handle them
+    // for cases where the configuration provider is called directly
+    if (config.program && config.program.includes("${file}")) {
+      const editor = window.activeTextEditor;
+      if (editor && editor.document.languageId === "qb64fresh") {
+        config.program = config.program.replace("${file}", editor.document.fileName);
+      } else {
+        return window
+          .showInformationMessage("Please open a BASIC file to debug")
+          .then(() => undefined);
+      }
+    }
+
+    if (config.cwd && config.cwd.includes("${workspaceFolder}")) {
+      if (folder) {
+        config.cwd = config.cwd.replace(/\$\{workspaceFolder\}/g, folder.uri.fsPath);
+      } else {
+        // If no folder, try to use the first workspace folder
+        const workspaceFolders = workspace.workspaceFolders;
+        if (workspaceFolders && workspaceFolders.length > 0) {
+          config.cwd = config.cwd.replace(/\$\{workspaceFolder\}/g, workspaceFolders[0].uri.fsPath);
+        } else {
+          config.cwd = undefined;
+        }
+      }
+    }
+
+    return config;
+  }
+}
+
 export function activate(context: ExtensionContext) {
   // Create output channel for logging
   outputChannel = window.createOutputChannel("QB64Fresh");
@@ -1205,6 +1283,18 @@ export function activate(context: ExtensionContext) {
     }
   );
   context.subscriptions.push(buildAndRunCommand);
+
+  // Register debug adapter factory
+  const debugAdapterFactory = new QB64FreshDebugAdapterFactory(context);
+  context.subscriptions.push(
+    debug.registerDebugAdapterDescriptorFactory("qb64fresh", debugAdapterFactory)
+  );
+
+  // Register debug configuration provider
+  const debugConfigurationProvider = new QB64FreshDebugConfigurationProvider();
+  context.subscriptions.push(
+    debug.registerDebugConfigurationProvider("qb64fresh", debugConfigurationProvider)
+  );
 
   log("QB64Fresh extension activated");
 }

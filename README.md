@@ -38,6 +38,15 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 - Optional lint-as-you-type with 500ms debounce
 - Configurable presets: `default`, `permissive`, `strict`, `pedantic`
 
+### Debugging
+- **Full DAP Support** - Debug Adapter Protocol integration via qb64fresh-debug
+- **Set Breakpoints** - Click in the gutter or press `F9` to toggle breakpoints
+- **Step Through Code** - Step over (`F10`), step into (`F11`), step out (`Shift+F11`)
+- **Variable Inspection** - View variables in the Debug panel
+- **Call Stack** - Navigate the call stack when paused
+- **Launch Configurations** - Configure program arguments, working directory, and break options
+- Auto-configuration when a BASIC file is open
+
 ### Developer Experience
 - **Status Bar** - Shows tool availability (LSP, Build, Fmt, Lint)
 - **Startup Validation** - Warns about missing required/optional tools on activation
@@ -52,6 +61,7 @@ This extension requires the following QB64Fresh binaries:
 - `qb64fresh` - Compiler (required for Build commands)
 - `qb64fresh-fmt` - Formatter (optional, for Format Document)
 - `qb64fresh-lint` - Linter (optional, for code analysis)
+- `qb64fresh-debug` - Debugger (optional, for debugging support)
 
 ### Installation from Marketplace
 
@@ -66,6 +76,7 @@ Install the extension from the VSCode Marketplace, then configure the tool paths
    cargo build --release
    cargo build --release -p qb64fresh-fmt
    cargo build --release -p qb64fresh-lint
+   cargo build --release -p qb64fresh-debug
    ```
 
 2. Configure the paths in VSCode settings, or add the binaries to your system PATH.
@@ -85,7 +96,8 @@ Set paths explicitly in your VSCode settings:
   "qb64fresh.serverPath": "/path/to/qb64fresh-lsp",
   "qb64fresh.compilerPath": "/path/to/qb64fresh",
   "qb64fresh.formatterPath": "/path/to/qb64fresh-fmt",
-  "qb64fresh.linterPath": "/path/to/qb64fresh-lint"
+  "qb64fresh.linterPath": "/path/to/qb64fresh-lint",
+  "qb64fresh.debuggerPath": "/path/to/qb64fresh-debug"
 }
 ```
 
@@ -96,6 +108,7 @@ Set paths explicitly in your VSCode settings:
 | `qb64fresh.serverPath` | Path to the qb64fresh-lsp binary | Auto-detect |
 | `qb64fresh.compilerPath` | Path to the qb64fresh compiler binary | Auto-detect |
 | `qb64fresh.formatterPath` | Path to the qb64fresh-fmt formatter binary | Auto-detect |
+| `qb64fresh.debuggerPath` | Path to the qb64fresh-debug debugger binary | Auto-detect |
 | `qb64fresh.formatOnSave` | Automatically format BASIC files on save | `false` |
 | `qb64fresh.formatter.style` | Formatting style preset (`default`, `minimal`, `qb64`, `pretty`) | `default` |
 | `qb64fresh.formatter.keywordCase` | Keyword capitalization (`upper`, `lower`, `title`, `preserve`) | `upper` |
@@ -176,9 +189,13 @@ This creates a `.vsix` file that can be installed in VSCode.
 
 | Shortcut | Action |
 |----------|--------|
-| `F5` | Build and Run |
+| `F5` | Build and Run / Start Debugging |
 | `Ctrl+Shift+B` | Build |
 | `Shift+Alt+F` | Format Document |
+| `F9` | Toggle Breakpoint |
+| `F10` | Step Over |
+| `F11` | Step Into |
+| `Shift+F11` | Step Out |
 | `F12` | Go to Definition |
 | `Shift+F12` | Find All References |
 | `Ctrl+Space` | Trigger Completion |

@@ -197,6 +197,7 @@ Created `src/config.ts` module with:
 - Old-style line numbers at start of lines (e.g., `10 PRINT "Hello"`)
 - Added `_PRESERVE` keyword for REDIM statements
 - Added `FREEFILE` to built-in functions
+- Removed catch-all variable pattern that created order-dependent highlighting (variables with type suffixes like `myVar$` still highlighted)
 
 ### New Snippets
 - `LOCATE` - cursor positioning (with visibility variant)
@@ -213,7 +214,7 @@ Created `src/config.ts` module with:
 | Bad Practices | 6 | 5 ✅ |
 | Missing Functionality | 15 | 15 ✅ |
 | Documentation Issues | 4 | 4 ✅ |
-| Architectural | 4 | 3 ✅ |
+| Architectural | 4 | 4 ✅ |
 
 ---
 

@@ -5,7 +5,7 @@ All notable changes to the QB64Fresh VSCode Extension will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-01-23
+## [0.1.0] - 2026-01-26
 
 ### Added
 
@@ -61,16 +61,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Rename Symbol** (`F2`): Rename variables, functions, and SUBs across files
+- **Inlay Hints**: Type annotations shown inline for variables
+- **Signature Help** (`Ctrl+Shift+Space`): Parameter hints for 50+ built-in functions
 - **Debugger integration**: Full DAP (Debug Adapter Protocol) support via qb64fresh-debug
-  - Set breakpoints, step through code, inspect variables
+  - Set breakpoints (`F9`), step through code (`F10`, `F11`, `Shift+F11`)
   - Launch configurations with support for program arguments, working directory, and break options
   - Auto-detection of debugger binary path
   - Debug configuration provider for easy setup
+  - **Note:** Debugger infrastructure complete; runtime–debugger IPC integration in progress
+
+### Changed
+- Updated documentation to reflect all implemented LSP features
+- Clarified debugger status (infrastructure complete, runtime integration in progress)
 
 ### Planned
-- Refactoring support (rename symbol)
 - More quick fixes for lint rules
 - Workspace-wide build support
+- Enhanced watch expression evaluation (requires runtime integration)
 
 ---
 

@@ -10,11 +10,13 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 
 ### Language Server Features
 - **Real-time Diagnostics** - Errors and warnings as you type
-- **Go-to-Definition** - Jump to variable, function, and SUB definitions
-- **Find References** - Find all usages of a symbol
+- **Go-to-Definition** (`F12`) - Jump to variable, function, and SUB definitions
+- **Find References** (`Shift+F12`) - Find all usages of a symbol
+- **Rename Symbol** (`F2`) - Rename variables, functions, and SUBs across files
 - **Hover Information** - View types and documentation on hover
-- **Code Completion** - Keywords, built-in functions (240+), and user symbols
-- **Signature Help** - Parameter hints for 50+ built-in functions
+- **Code Completion** (`Ctrl+Space`) - Keywords, built-in functions (240+), and user symbols
+- **Signature Help** (`Ctrl+Shift+Space`) - Parameter hints for 50+ built-in functions
+- **Inlay Hints** - Type annotations shown inline for variables
 - **Document Symbols** (`Ctrl+Shift+O`) - Navigate to SUBs, FUNCTIONs, and TYPEs
 - **Workspace Symbols** (`Ctrl+T`) - Search symbols across all open files
 
@@ -40,12 +42,14 @@ Language support for QB64Fresh BASIC - a modern BASIC compiler compatible with Q
 
 ### Debugging
 - **Full DAP Support** - Debug Adapter Protocol integration via qb64fresh-debug
-- **Set Breakpoints** - Click in the gutter or press `F9` to toggle breakpoints
+- **Set Breakpoints** (`F9`) - Click in the gutter or press `F9` to toggle breakpoints
 - **Step Through Code** - Step over (`F10`), step into (`F11`), step out (`Shift+F11`)
-- **Variable Inspection** - View variables in the Debug panel
-- **Call Stack** - Navigate the call stack when paused
+- **Variable Inspection** - View variables in the Debug panel (runtime integration in progress)
+- **Watch Expressions** (`F4`) - Monitor variable values during debugging (runtime integration in progress)
+- **Call Stack** (`F12` when paused) - Navigate the call stack when paused
 - **Launch Configurations** - Configure program arguments, working directory, and break options
 - Auto-configuration when a BASIC file is open
+- **Note:** Debugger infrastructure is complete; runtime–debugger IPC integration is in progress
 
 ### Developer Experience
 - **Status Bar** - Shows tool availability (LSP, Build, Fmt, Lint)
@@ -189,15 +193,17 @@ This creates a `.vsix` file that can be installed in VSCode.
 
 | Shortcut | Action |
 |----------|--------|
+| `F2` | Rename Symbol |
+| `F4` | Watch List (when debugging) |
 | `F5` | Build and Run / Start Debugging |
-| `Ctrl+Shift+B` | Build |
-| `Shift+Alt+F` | Format Document |
 | `F9` | Toggle Breakpoint |
-| `F10` | Step Over |
-| `F11` | Step Into |
-| `Shift+F11` | Step Out |
+| `F10` | Step Over (when debugging) |
+| `F11` | Step Into (when debugging) |
+| `Shift+F11` | Step Out (when debugging) |
 | `F12` | Go to Definition |
 | `Shift+F12` | Find All References |
+| `Ctrl+Shift+B` | Build |
+| `Shift+Alt+F` | Format Document |
 | `Ctrl+Space` | Trigger Completion |
 | `Ctrl+Shift+Space` | Trigger Signature Help |
 | `Ctrl+/` | Toggle Line Comment |
@@ -252,4 +258,4 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 ---
 
-*Works with QB64Fresh compiler (99.1% QB4.5 compatible)*
+*Works with QB64Fresh compiler (99.1% QB4.5 compatible, 114/115 test files passing)*
